@@ -16,65 +16,40 @@ class PatientRecord(BaseModel):
 
 
 class EmbedResponse(BaseModel):
-    method: str
-    ecc: str
-    parity: int
     encrypted: bool
     capacity_bits: int
     used_bits: int
-    bpp: float
-    metrics: dict
     download_url: str
     output_name: str
 
 
 class ExtractResponse(BaseModel):
     ok: bool
-    method: str
     encrypted: bool
     hash_valid: bool
+    message: str | None = None
     record: dict | None = None
     error: str | None = None
 
 
-class AnalyzeResponse(BaseModel):
-    metrics: dict
-    diff_png_b64: str
-    extract: ExtractResponse
-    warnings: list[str]
-
-
-class AttackResultModel(BaseModel):
-    name: str
-    description: str
-    header_ok: bool
+class SideResult(BaseModel):
+    ok: bool
     hash_valid: bool
+    message: str | None = None
     ber: float | None = None
     error: str | None = None
 
 
+class ImageDiffModel(BaseModel):
+    same_size: bool
+    psnr: float | None = None
+    mse: float | None = None
+    changed_ratio: float | None = None
+    diff_png_b64: str | None = None
+
+
 class RobustnessResponse(BaseModel):
-    method: str
-    attacks: list[AttackResultModel]
-
-
-class CompareRowModel(BaseModel):
-    variant: str
-    method: str
-    ecc: str
-    parity: int
-    encrypted: bool
-    capacity_bits: int
-    used_bits: int
-    bpp: float
-    psnr: float | None
-    mse: float
-    ssim: float
-    embed_ms: float
-    extract_ms: float
-    extract_ok: bool
-    error: str | None = None
-
-
-class CompareResponse(BaseModel):
-    rows: list[CompareRowModel]
+    original: SideResult
+    modified: SideResult
+    image: ImageDiffModel
+    verdict: str

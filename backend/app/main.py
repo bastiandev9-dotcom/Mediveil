@@ -26,8 +26,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="MediVeil Medical API",
-    version="0.2.0",
-    description="Penyisipan data rekam medis ke citra medis (PVD-LSB hybrid, AES-256-GCM, SHA-256).",
+    version="0.3.0",
+    description="Sisipkan pesan terenkripsi ke citra medis dengan LSB dan uji ketahanannya.",
     lifespan=lifespan,
 )
 

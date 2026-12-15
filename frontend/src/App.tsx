@@ -1,32 +1,28 @@
 import { useState } from "react";
 import EmbedPage from "./pages/EmbedPage";
 import ExtractPage from "./pages/ExtractPage";
-import AnalyzePage from "./pages/AnalyzePage";
 import RobustnessPage from "./pages/RobustnessPage";
-import ComparePage from "./pages/ComparePage";
 
-type Tab = "embed" | "extract" | "analyze" | "robustness" | "compare";
+type Tab = "embed" | "extract" | "robustness";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "embed", label: "Sisipkan" },
   { id: "extract", label: "Ekstrak" },
-  { id: "analyze", label: "Analisis" },
   { id: "robustness", label: "Ketahanan" },
-  { id: "compare", label: "Perbandingan" },
 ];
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("embed");
 
   return (
-    <div className="mx-auto min-h-screen max-w-5xl px-4 py-10">
+    <div className="mx-auto min-h-screen max-w-4xl px-4 py-10">
       <header className="mb-8 text-center">
         <h1 className="text-3xl font-bold">MediVeil</h1>
         <p className="mt-1 text-sm text-slate-400">
-          Pengamanan data rekam medis pada citra medis dengan hybrid PVD-LSB
+          Sisipkan pesan terenkripsi ke citra medis dan uji ketahanannya
         </p>
         <p className="mt-1 text-xs text-slate-500">
-          AES-256-GCM · SHA-256 · Reed-Solomon
+          LSB · AES-256-GCM · SHA-256
         </p>
       </header>
 
@@ -53,20 +49,14 @@ export default function App() {
         <div className={tab === "extract" ? "" : "hidden"}>
           <ExtractPage />
         </div>
-        <div className={tab === "analyze" ? "" : "hidden"}>
-          <AnalyzePage />
-        </div>
         <div className={tab === "robustness" ? "" : "hidden"}>
           <RobustnessPage />
-        </div>
-        <div className={tab === "compare" ? "" : "hidden"}>
-          <ComparePage />
         </div>
       </div>
 
       <footer className="mt-8 text-center text-xs text-slate-600">
         Prototipe akademik. Gunakan data pasien fiktif dan citra medis
-        berlisensi terbuka. Bukan pengganti standar keamanan klinis.
+        berlisensi terbuka.
       </footer>
     </div>
   );

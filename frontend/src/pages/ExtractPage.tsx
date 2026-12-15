@@ -8,8 +8,6 @@ import {
   extract,
   ExtractResult,
   isAbortError,
-  Method,
-  METHODS,
   PatientRecord,
 } from "../api";
 
@@ -23,14 +21,13 @@ const FIELDS: { key: keyof PatientRecord; label: string }[] = [
   { key: "age", label: "Usia" },
   { key: "sex", label: "Jenis kelamin" },
   { key: "diagnosis", label: "Diagnosis" },
-  { key: "lab_results", label: "Hasil lab" },
+  { key: "lab_results", label: "Hasil laboratorium" },
   { key: "notes", label: "Catatan" },
 ];
 
 export default function ExtractPage() {
   const [file, setFile] = useState<File | null>(null);
   const [password, setPassword] = useState("");
-  const [method, setMethod] = useState<Method | "auto">("auto");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useSessionState<ExtractResult | null>(
     "mediveil.extract.result",
@@ -49,9 +46,7 @@ export default function ExtractPage() {
     setBusy(true);
     setError("");
     try {
-      setResult(
-        await extract(file, password, method, controller.signal),
-      );
+      setResult(await extract(file, password, controller.signal));
     } catch (err: any) {
       if (!isAbortError(err)) setError(errorMessage(err));
     } finally {
@@ -70,33 +65,13 @@ export default function ExtractPage() {
         disabled={busy}
       />
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="space-y-1">
-          <span className="text-xs text-slate-400">Metode</span>
-          <select
-            className={input}
-            value={method}
-            onChange={(e) => setMethod(e.target.value as Method | "auto")}
-          >
-            <option value="auto">Auto (coba semua)</option>
-            {METHODS.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="space-y-1">
-          <span className="text-xs text-slate-400">Password</span>
-          <input
-            type="password"
-            className={input}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Jika data dienkripsi"
-          />
-        </label>
-      </div>
+      <input
+        type="password"
+        className={input}
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        placeholder="Password (jika pesan dienkripsi)"
+      />
 
       <div className="flex flex-col gap-2 sm:flex-row">
         <button
@@ -115,7 +90,7 @@ export default function ExtractPage() {
         <div className="space-y-3 rounded-lg border border-slate-700 bg-slate-900/60 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <Badge ok={result.ok}>
-              {result.ok ? "Data terekstrak" : "Ekstraksi gagal"}
+              {result.ok ? "Pesan terekstrak" : "Ekstraksi gagal"}
             </Badge>
             <Badge ok={result.hash_valid}>
               {result.hash_valid ? "SHA-256 valid" : "SHA-256 tidak cocok"}
@@ -123,23 +98,19 @@ export default function ExtractPage() {
             <Badge ok={result.encrypted}>
               {result.encrypted ? "Terenkripsi" : "Plain"}
             </Badge>
-            <span className="text-xs text-slate-400">
-              metode: {result.method}
-            </span>
           </div>
-
           {result.record && (
             <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
-              {FIELDS.filter((f) => result.record?.[f.key] !== undefined).map(
-                (f) => (
-                  <div key={f.key}>
-                    <dt className="text-[10px] uppercase tracking-wide text-slate-500">
-                      {f.label}
-                    </dt>
-                    <dd>{String(result.record?.[f.key])}</dd>
-                  </div>
-                ),
-              )}
+              {FIELDS.filter(
+                (f) => result.record?.[f.key] !== undefined,
+              ).map((f) => (
+                <div key={f.key}>
+                  <dt className="text-[10px] uppercase tracking-wide text-slate-500">
+                    {f.label}
+                  </dt>
+                  <dd>{String(result.record?.[f.key])}</dd>
+                </div>
+              ))}
               {result.record._raw && (
                 <div className="sm:col-span-2">
                   <dt className="text-[10px] uppercase tracking-wide text-slate-500">
@@ -151,6 +122,11 @@ export default function ExtractPage() {
                 </div>
               )}
             </dl>
+          )}
+          {!result.record && result.message !== null && (
+            <p className="whitespace-pre-wrap break-words text-sm">
+              {result.message}
+            </p>
           )}
           {result.error && <p className="text-sm text-rose-400">{result.error}</p>}
         </div>

@@ -1,19 +1,16 @@
 import { useRef, useState } from "react";
 import Dropzone from "../Dropzone";
-import PatientForm from "../components/PatientForm";
-import MetricGrid from "../components/MetricGrid";
 import Badge from "../components/Badge";
 import CancelButton from "../components/CancelButton";
+import PatientForm from "../components/PatientForm";
 import { useSessionState } from "../hooks/useSessionState";
 import {
-  Ecc,
+  downloadUrl,
   embed,
   EmbedResult,
   EMPTY_RECORD,
   errorMessage,
   isAbortError,
-  Method,
-  METHODS,
   PatientRecord,
 } from "../api";
 
@@ -25,9 +22,6 @@ export default function EmbedPage() {
   const [file, setFile] = useState<File | null>(null);
   const [record, setRecord] = useState<PatientRecord>(EMPTY_RECORD);
   const [password, setPassword] = useState("");
-  const [method, setMethod] = useState<Method>("hybrid");
-  const [ecc, setEcc] = useState<Ecc>("none");
-  const [parity, setParity] = useState(32);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useSessionState<EmbedResult | null>(
     "mediveil.embed.result",
@@ -41,22 +35,19 @@ export default function EmbedPage() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!file) return setError("pilih citra medis dulu");
+    if (
+      !record.name.trim() ||
+      !record.medical_record_id.trim() ||
+      !record.diagnosis.trim()
+    ) {
+      return setError("isi nama pasien, no. rekam medis, dan diagnosis");
+    }
     const controller = new AbortController();
     abortRef.current = controller;
     setBusy(true);
     setError("");
     try {
-      setResult(
-        await embed(
-          file,
-          record,
-          password,
-          method,
-          ecc,
-          ecc === "rs" ? parity : 0,
-          controller.signal,
-        ),
-      );
+      setResult(await embed(file, record, password, controller.signal));
     } catch (err: any) {
       if (!isAbortError(err)) setError(errorMessage(err));
     } finally {
@@ -76,48 +67,6 @@ export default function EmbedPage() {
       />
 
       <PatientForm value={record} onChange={setRecord} />
-
-      <div className="grid gap-3 sm:grid-cols-3">
-        <label className="space-y-1">
-          <span className="text-xs text-slate-400">Metode</span>
-          <select
-            className={input}
-            value={method}
-            onChange={(e) => setMethod(e.target.value as Method)}
-          >
-            {METHODS.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="space-y-1">
-          <span className="text-xs text-slate-400">ECC</span>
-          <select
-            className={input}
-            value={ecc}
-            onChange={(e) => setEcc(e.target.value as Ecc)}
-          >
-            <option value="none">Tanpa ECC</option>
-            <option value="rs">Reed-Solomon</option>
-          </select>
-        </label>
-        <label className="space-y-1">
-          <span className="text-xs text-slate-400">
-            Parity RS {ecc === "rs" ? "(1-64)" : ""}
-          </span>
-          <input
-            className={input}
-            type="number"
-            min={1}
-            max={64}
-            disabled={ecc !== "rs"}
-            value={parity}
-            onChange={(e) => setParity(Number(e.target.value))}
-          />
-        </label>
-      </div>
 
       <input
         type="password"
@@ -143,25 +92,16 @@ export default function EmbedPage() {
       {result && (
         <div className="space-y-3 rounded-lg border border-emerald-700 bg-emerald-900/20 p-4 text-sm">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge ok>Metode {result.method.toUpperCase()}</Badge>
             <Badge ok={result.encrypted}>
               {result.encrypted ? "AES-256-GCM" : "Tanpa enkripsi"}
             </Badge>
-            {result.ecc === "rs" && (
-              <Badge ok>RS parity {result.parity}</Badge>
-            )}
             <span className="text-xs text-slate-400">
               {result.used_bits.toLocaleString()} /{" "}
               {result.capacity_bits.toLocaleString()} bit
             </span>
           </div>
-          <MetricGrid metrics={result.metrics} />
           <a
-            href={
-              result.download_url.startsWith("/api")
-                ? result.download_url
-                : `/api${result.download_url}`
-            }
+            href={downloadUrl(result.download_url)}
             download={result.output_name}
             className="inline-block rounded bg-emerald-600 px-4 py-2 font-medium hover:bg-emerald-500"
           >

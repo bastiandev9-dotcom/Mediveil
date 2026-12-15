@@ -1,90 +1,70 @@
 """End-to-end tests for the medical case."""
 
+import io
+
 import pytest
 from PIL import Image
 
-from app.core import hybrid, medical, packet
-from helpers import RECORD, color_phantom, phantom
+from app.core import medical, stego
+from helpers import MESSAGE, color_phantom, phantom
 
 
-@pytest.mark.parametrize("method", ["lsb", "pvd", "hybrid"])
-def test_embed_extract_roundtrip(method: str):
-    img = phantom()
-    out = medical.embed_record(img, RECORD, "pw", method=method)
-    assert out.stego.mode == "L"
-    assert out.metrics["psnr"] > 30
-    ext = medical.extract_record(out.stego, "pw", method="auto")
+def jpeg_roundtrip(image: Image.Image, quality: int = 70) -> Image.Image:
+    buf = io.BytesIO()
+    image.save(buf, format="JPEG", quality=quality)
+    buf.seek(0)
+    return Image.open(buf).convert(image.mode)
+
+
+def test_embed_extract_roundtrip():
+    out = medical.embed_message(phantom(), MESSAGE, "pw")
+    assert out.encrypted
+    ext = medical.extract_message(out.stego, "pw")
     assert ext.ok, ext.error
     assert ext.hash_valid
-    assert ext.record == RECORD
-    assert ext.method == method
+    assert ext.message == MESSAGE
 
 
-@pytest.mark.parametrize("method", ["lsb", "pvd", "hybrid"])
-def test_color_embed_extract_roundtrip(method: str):
-    img = color_phantom()
-    out = medical.embed_record(img, RECORD, "pw", method=method)
+def test_color_embed_extract_roundtrip():
+    out = medical.embed_message(color_phantom(), MESSAGE, "pw")
     assert out.stego.mode == "RGB"
-    ext = medical.extract_record(out.stego, "pw", method="auto")
+    ext = medical.extract_message(out.stego, "pw")
     assert ext.ok, ext.error
-    assert ext.record == RECORD
+    assert ext.message == MESSAGE
 
 
-def test_wrong_password_reports_integrity_failure():
-    out = medical.embed_record(phantom(), RECORD, "benar", method="hybrid")
-    ext = medical.extract_record(out.stego, "salah", method="hybrid")
+def test_wrong_password_fails():
+    out = medical.embed_message(phantom(), MESSAGE, "benar")
+    ext = medical.extract_message(out.stego, "salah")
     assert not ext.ok
     assert not ext.hash_valid
 
 
 def test_no_payload_on_clean_image():
-    ext = medical.extract_record(phantom(), None, method="auto")
+    ext = medical.extract_message(phantom(), None)
     assert not ext.ok
-    assert ext.record is None
+    assert ext.message is None
 
 
 def test_capacity_error_when_too_small():
-    small = Image.new("L", (16, 16), 128)
-    with pytest.raises(hybrid.CapacityError):
-        medical.embed_record(small, RECORD, None, method="hybrid")
+    with pytest.raises(stego.CapacityError):
+        medical.embed_message(Image.new("L", (8, 8), 128), MESSAGE, None)
 
 
-def test_ecc_roundtrip():
-    out = medical.embed_record(
-        phantom(), RECORD, "pw", method="hybrid", ecc="rs", parity=16
-    )
-    ext = medical.extract_record(out.stego, "pw", method="hybrid")
-    assert ext.ok and ext.record == RECORD
+def test_compare_stego_detects_compression():
+    out = medical.embed_message(phantom(), MESSAGE, None)
+    compressed = jpeg_roundtrip(out.stego)
+    result = medical.compare_stego(out.stego, compressed, None)
+    assert result.original.ok
+    assert result.image["same_size"]
+    assert result.image["mse"] > 0
+    assert not result.modified.hash_valid
+    assert result.verdict in {"berbeda", "gagal_ekstraksi"}
 
 
-def test_analyze_pair():
-    img = phantom()
-    out = medical.embed_record(img, RECORD, "pw", method="hybrid")
-    result = medical.analyze_pair(img, out.stego, "pw", "hybrid")
-    assert result["extract"]["ok"]
-    assert result["metrics"]["psnr"] > 30
-    assert result["diff_png_b64"]
-
-
-def test_robustness_jpeg_reports_ber():
-    out = medical.embed_record(phantom(), RECORD, None, method="hybrid")
-    plaintext = packet.patient_to_json(RECORD)
-    results = medical.run_attacks(
-        out.stego, plaintext, None, "hybrid", ["jpeg90", "resize50"]
-    )
-    assert len(results) == 2
-    assert all(r.name for r in results)
-    assert all(not r.hash_valid for r in results)
-    assert all(r.error is not None or (r.ber or 0) > 0 for r in results)
-
-
-def test_compare_variants():
-    rows = medical.compare_variants(
-        phantom(),
-        RECORD,
-        "pw",
-        [("lsb", "none", 0), ("hybrid", "none", 0), ("hybrid", "rs", 16)],
-    )
-    assert len(rows) == 3
-    assert all(r.extract_ok for r in rows)
-    assert rows[1].capacity_bits >= rows[0].capacity_bits
+def test_compare_stego_identical():
+    out = medical.embed_message(phantom(), MESSAGE, None)
+    result = medical.compare_stego(out.stego, out.stego, None)
+    assert result.verdict == "utuh"
+    assert result.image["mse"] == 0.0
+    assert result.ber == 0.0

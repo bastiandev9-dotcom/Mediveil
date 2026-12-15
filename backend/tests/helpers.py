@@ -1,4 +1,4 @@
-"""Shared fixtures/helpers for the medical test suite."""
+"""Shared image helpers for the test suite."""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ import io
 
 import numpy as np
 from PIL import Image
+
+MESSAGE = "Data pasien fiktif: RM-2026-001, diagnosis pneumonia"
 
 RECORD = {
     "name": "Budi Fiktif",

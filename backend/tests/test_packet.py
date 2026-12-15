@@ -4,41 +4,26 @@ import pytest
 
 from app.core import packet
 
-RECORD = {
-    "name": "Pasien Fiktif",
-    "medical_record_id": "RM-001",
-    "age": 42,
-    "sex": "L",
-    "diagnosis": "Observasi",
-}
-
 
 def test_roundtrip_plain():
-    plaintext = packet.patient_to_json(RECORD)
-    raw = packet.encode(plaintext, None, "hybrid")
+    raw = packet.encode(b"pesan medis", None)
     pkt = packet.decode(raw)
-    assert pkt.header.method == "hybrid"
     assert not pkt.header.encrypted
-    assert packet.open_packet(pkt, None) == plaintext
+    assert packet.open_packet(pkt, None) == b"pesan medis"
 
 
 def test_roundtrip_encrypted():
-    plaintext = b"data pasien rahasia"
-    raw = packet.encode(plaintext, "pw", "pvd", "rs", 16)
+    raw = packet.encode(b"rahasia pasien", "pw")
     pkt = packet.decode(raw)
-    assert pkt.header.method == "pvd"
-    assert pkt.header.ecc == "rs"
-    assert pkt.header.parity == 16
     assert pkt.header.encrypted
-    assert packet.open_packet(pkt, "pw") == plaintext
+    assert packet.open_packet(pkt, "pw") == b"rahasia pasien"
 
 
 def test_header_survives_bit_errors():
-    raw = packet.encode(b"payload", None, "lsb")
-    corrupted = bytearray(raw)
-    corrupted[1] ^= 0x01  # one bit in the repeated magic
-    pkt = packet.decode(bytes(corrupted))
-    assert pkt.header.method == "lsb"
+    raw = bytearray(packet.encode(b"payload", None))
+    raw[1] ^= 0x01
+    pkt = packet.decode(bytes(raw))
+    assert packet.open_packet(pkt, None) == b"payload"
 
 
 def test_bad_magic_rejected():
@@ -47,14 +32,14 @@ def test_bad_magic_rejected():
 
 
 def test_wrong_password_rejected():
-    raw = packet.encode(b"payload", "benar", "hybrid")
+    raw = packet.encode(b"payload", "benar")
     pkt = packet.decode(raw)
     with pytest.raises(ValueError):
         packet.open_packet(pkt, "salah")
 
 
 def test_integrity_mismatch_detected():
-    raw = bytearray(packet.encode(b"payload asli", None, "hybrid"))
+    raw = bytearray(packet.encode(b"payload asli", None))
     raw[-1] ^= 0xFF
     pkt = packet.decode(bytes(raw))
     with pytest.raises(ValueError, match="integrity"):
@@ -62,6 +47,15 @@ def test_integrity_mismatch_detected():
 
 
 def test_truncated_body_rejected():
-    raw = packet.encode(b"x" * 50, None, "hybrid")[:-4]
+    raw = packet.encode(b"x" * 50, None)[:-4]
     with pytest.raises(ValueError, match="truncated"):
         packet.decode(raw)
+
+
+def test_lenient_returns_data_without_hash():
+    raw = bytearray(packet.encode(b"payload asli", None))
+    raw[-1] ^= 0xFF
+    pkt = packet.decode(bytes(raw))
+    data, hash_valid = packet.open_packet_lenient(pkt, None)
+    assert data
+    assert not hash_valid
