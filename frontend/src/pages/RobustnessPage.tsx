@@ -184,6 +184,12 @@ export default function RobustnessPage() {
               <p className="text-xs uppercase tracking-wide text-slate-400">
                 Perbedaan citra
               </p>
+              {diff.aligned && (
+                <p className="text-xs text-slate-400">
+                  Perbandingan dilakukan setelah citra termodifikasi disejajarkan
+                  ke ukuran citra asli.
+                </p>
+              )}
               {!diff.same_size ? (
                 <p className="text-sm text-amber-300">
                   Ukuran kedua citra berbeda, metrik piksel tidak dihitung.

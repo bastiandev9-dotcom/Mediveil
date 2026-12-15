@@ -20,7 +20,7 @@ RECORD = {
 }
 
 
-def phantom(size: int = 256, seed: int = 5) -> Image.Image:
+def phantom(size: int = 512, seed: int = 5) -> Image.Image:
     """Synthetic chest-like phantom: bright border, dark lung fields."""
     rng = np.random.default_rng(seed)
     arr = np.full((size, size), 180, dtype=np.uint8)
@@ -32,7 +32,7 @@ def phantom(size: int = 256, seed: int = 5) -> Image.Image:
     return Image.fromarray(arr, "L")
 
 
-def color_phantom(size: int = 128, seed: int = 5) -> Image.Image:
+def color_phantom(size: int = 512, seed: int = 5) -> Image.Image:
     """Synthetic skin-like RGB image: brown base with a darker lesion."""
     rng = np.random.default_rng(seed)
     yy, xx = np.mgrid[0:size, 0:size]

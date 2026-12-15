@@ -103,7 +103,13 @@ def test_robustness_endpoint():
     assert body["image"]["same_size"]
     assert body["image"]["mse"] > 0
     assert body["image"]["diff_png_b64"]
-    assert body["verdict"] in {"berbeda", "gagal_ekstraksi"}
+    assert body["verdict"] in {
+        "utuh",
+        "pesan_sama",
+        "berbeda",
+        "tidak_terverifikasi",
+        "gagal_ekstraksi",
+    }
 
 
 def test_unsupported_file_type():

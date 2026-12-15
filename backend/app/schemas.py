@@ -19,6 +19,7 @@ class EmbedResponse(BaseModel):
     encrypted: bool
     capacity_bits: int
     used_bits: int
+    copies: int
     download_url: str
     output_name: str
 
@@ -42,6 +43,7 @@ class SideResult(BaseModel):
 
 class ImageDiffModel(BaseModel):
     same_size: bool
+    aligned: bool = False
     psnr: float | None = None
     mse: float | None = None
     changed_ratio: float | None = None

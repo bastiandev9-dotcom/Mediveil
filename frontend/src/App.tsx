@@ -22,7 +22,7 @@ export default function App() {
           Sisipkan pesan terenkripsi ke citra medis dan uji ketahanannya
         </p>
         <p className="mt-1 text-xs text-slate-500">
-          LSB · AES-256-GCM · SHA-256
+          DCT-QIM · AES-256-GCM · SHA-256
         </p>
       </header>
 

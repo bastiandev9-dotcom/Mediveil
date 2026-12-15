@@ -26,6 +26,7 @@ export interface EmbedResult {
   encrypted: boolean;
   capacity_bits: number;
   used_bits: number;
+  copies: number;
   download_url: string;
   output_name: string;
 }
@@ -49,6 +50,7 @@ export interface SideResult {
 
 export interface ImageDiff {
   same_size: boolean;
+  aligned: boolean;
   psnr: number | null;
   mse: number | null;
   changed_ratio: number | null;

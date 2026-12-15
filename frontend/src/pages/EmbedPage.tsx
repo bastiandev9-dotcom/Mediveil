@@ -97,7 +97,7 @@ export default function EmbedPage() {
             </Badge>
             <span className="text-xs text-slate-400">
               {result.used_bits.toLocaleString()} /{" "}
-              {result.capacity_bits.toLocaleString()} bit
+              {result.capacity_bits.toLocaleString()} bit · {result.copies} salinan
             </span>
           </div>
           <a

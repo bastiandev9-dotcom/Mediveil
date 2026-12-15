@@ -62,15 +62,19 @@ def _fields(encrypted: bool, body_len: int) -> bytes:
     )
 
 
+def make_header(body_len: int, encrypted: bool) -> bytes:
+    """Build the repeated wire header for a body of ``body_len`` bytes."""
+    fields = _fields(encrypted, body_len)
+    header = fields + bytes([crc8(fields)])
+    return bytes(b for byte in header for b in [byte] * REPEAT)
+
+
 def encode(plaintext: bytes, password: str | None) -> bytes:
     """Build a packet for ``plaintext`` and return it as raw bytes."""
     sealed = crypto.seal(plaintext, password)
     digest = crypto.sha256(plaintext)
     body = sealed.salt + sealed.nonce + digest + sealed.body
-    fields = _fields(sealed.encrypted, len(body))
-    header = fields + bytes([crc8(fields)])
-    repeated = bytes(b for byte in header for b in [byte] * REPEAT)
-    return repeated + body
+    return make_header(len(body), sealed.encrypted) + body
 
 
 def parse_header(data: bytes) -> Header:
@@ -106,10 +110,9 @@ def decode(data: bytes) -> Packet:
     return Packet(header=header, body=body)
 
 
-def open_packet(packet: Packet, password: str | None) -> bytes:
-    """Decrypt and verify a parsed packet."""
-    body = packet.body
-    if packet.header.encrypted:
+def open_body(body: bytes, header: Header, password: str | None) -> bytes:
+    """Decrypt and verify a body that has already been error-corrected."""
+    if header.encrypted:
         if len(body) < 16 + 12 + HASH_LEN:
             raise ValueError("encrypted payload too short")
         salt, nonce, rest = body[:16], body[16:28], body[28:]
@@ -123,12 +126,11 @@ def open_packet(packet: Packet, password: str | None) -> bytes:
     return plaintext
 
 
-def open_packet_lenient(
-    packet: Packet, password: str | None
+def open_body_lenient(
+    body: bytes, header: Header, password: str | None
 ) -> tuple[bytes | None, bool]:
-    """Best-effort decode: returns ``(plaintext_or_None, hash_valid)``."""
-    body = packet.body
-    if packet.header.encrypted:
+    """Best-effort decode of an error-corrected body."""
+    if header.encrypted:
         if len(body) < 16 + 12 + HASH_LEN:
             raise ValueError("encrypted payload too short")
         salt, nonce, rest = body[:16], body[16:28], body[28:]
@@ -141,3 +143,15 @@ def open_packet_lenient(
     except ValueError:
         return None, False
     return plaintext, crypto.sha256(plaintext) == digest
+
+
+def open_packet(packet: Packet, password: str | None) -> bytes:
+    """Decrypt and verify a parsed packet."""
+    return open_body(packet.body, packet.header, password)
+
+
+def open_packet_lenient(
+    packet: Packet, password: str | None
+) -> tuple[bytes | None, bool]:
+    """Best-effort decode: returns ``(plaintext_or_None, hash_valid)``."""
+    return open_body_lenient(packet.body, packet.header, password)

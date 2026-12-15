@@ -66,6 +66,7 @@ async def embed(
         encrypted=outcome.encrypted,
         capacity_bits=outcome.capacity_bits,
         used_bits=outcome.used_bits,
+        copies=outcome.copies,
         output_name="stego_medis.png",
         download_url=f"/api/medical/download/{out_path.name}",
     )

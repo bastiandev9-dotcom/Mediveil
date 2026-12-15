@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from PIL import Image
 
-from app.core import metrics, packet, stego
+from app.core import metrics, robust
 
 
 @dataclass
@@ -15,6 +15,7 @@ class EmbedOutcome:
     encrypted: bool
     capacity_bits: int
     used_bits: int
+    copies: int
 
 
 @dataclass
@@ -52,75 +53,74 @@ def embed_message(
     password: str | None,
 ) -> EmbedOutcome:
     plaintext = message.encode("utf-8")
-    payload = packet.encode(plaintext, password)
-    used_bits = len(payload) * 8
-    capacity = stego.capacity_bits(image, password)
-    if used_bits > capacity:
-        raise stego.CapacityError(
-            f"kapasitas tidak cukup: butuh {used_bits} bit, tersedia {capacity} bit. "
-            "Gunakan citra lebih besar atau pesan lebih pendek."
-        )
-    stego_image = stego.embed(image, payload, password)
+    stego_image, capacity, used_bits = robust.embed(image, plaintext, password)
     return EmbedOutcome(
         stego=stego_image,
         encrypted=bool(password),
         capacity_bits=capacity,
         used_bits=used_bits,
+        copies=robust.DEFAULT_COPIES,
     )
 
 
 def extract_message(image: Image.Image, password: str | None) -> ExtractOutcome:
-    try:
-        raw = stego.extract_packet(image, password)
-        pkt = packet.decode(raw)
-        plaintext = packet.open_packet(pkt, password)
-    except (ValueError, stego.CapacityError) as exc:
+    result = robust.extract_lenient(image, password)
+    message = (
+        result.plaintext.decode("utf-8", errors="replace")
+        if result.plaintext is not None
+        else None
+    )
+    if result.plaintext is None or not result.hash_valid:
         return ExtractOutcome(
             ok=False,
-            message=None,
-            plaintext=None,
-            encrypted=False,
-            hash_valid=False,
-            error=str(exc),
+            message=message,
+            plaintext=result.plaintext,
+            encrypted=result.encrypted,
+            hash_valid=result.hash_valid,
+            error=result.error,
         )
     return ExtractOutcome(
         ok=True,
-        message=plaintext.decode("utf-8", errors="replace"),
-        plaintext=plaintext,
-        encrypted=pkt.header.encrypted,
+        message=message,
+        plaintext=result.plaintext,
+        encrypted=result.encrypted,
         hash_valid=True,
     )
 
 
 def extract_lenient(image: Image.Image, password: str | None) -> LenientOutcome:
-    """Decode as much as possible even when the hash no longer matches."""
-    try:
-        raw = stego.extract_packet(image, password)
-        pkt = packet.decode(raw)
-    except (ValueError, stego.CapacityError) as exc:
-        return LenientOutcome(
-            plaintext=None,
-            hash_valid=False,
-            encrypted=False,
-            header_ok=False,
-            error=str(exc),
-        )
-    try:
-        plaintext, hash_valid = packet.open_packet_lenient(pkt, password)
-    except ValueError as exc:
-        return LenientOutcome(
-            plaintext=None,
-            hash_valid=False,
-            encrypted=pkt.header.encrypted,
-            header_ok=True,
-            error=str(exc),
-        )
+    result = robust.extract_lenient(image, password)
     return LenientOutcome(
-        plaintext=plaintext,
-        hash_valid=hash_valid,
-        encrypted=pkt.header.encrypted,
-        header_ok=True,
+        plaintext=result.plaintext,
+        hash_valid=result.hash_valid,
+        encrypted=result.encrypted,
+        header_ok=result.header_ok,
+        error=result.error,
     )
+
+
+def _alignment_candidates(
+    original: Image.Image, modified: Image.Image
+) -> list[Image.Image]:
+    """Candidate alignments for resize/crop attacks, using the original size."""
+    if original.size == modified.size:
+        return [modified]
+
+    width, height = original.size
+    candidates = [modified.resize((width, height), Image.BILINEAR)]
+    if modified.width <= width and modified.height <= height:
+        positions = {
+            (0, 0),
+            (width - modified.width, 0),
+            (0, height - modified.height),
+            (width - modified.width, height - modified.height),
+            ((width - modified.width) // 2, (height - modified.height) // 2),
+        }
+        for pos in positions:
+            canvas = Image.new(original.mode, original.size, 0)
+            canvas.paste(modified, pos)
+            candidates.append(canvas)
+    return candidates
 
 
 def compare_stego(
@@ -130,19 +130,47 @@ def compare_stego(
 ) -> CompareOutcome:
     """Compare a stego image with a manually compressed/modified copy."""
     original = extract_message(original_image, password)
-    modified = extract_lenient(modified_image, password)
+
+    best: LenientOutcome | None = None
+    best_image: Image.Image | None = None
+    aligned = False
+    for candidate in _alignment_candidates(original_image, modified_image):
+        outcome = extract_lenient(candidate, password)
+        if (
+            best is None
+            or (outcome.hash_valid and not best.hash_valid)
+            or (outcome.header_ok and not best.header_ok)
+        ):
+            best = outcome
+            best_image = candidate
+            aligned = candidate is not modified_image
+        if outcome.hash_valid:
+            break
+
+    if best is None:
+        best = LenientOutcome(
+            plaintext=None,
+            hash_valid=False,
+            encrypted=False,
+            header_ok=False,
+            error="tidak ada kandidat yang bisa dibaca",
+        )
+        best_image = modified_image
 
     ber = None
-    if original.plaintext is not None and modified.plaintext is not None:
-        ber = metrics.bit_error_rate(original.plaintext, modified.plaintext)
+    if original.plaintext is not None and best.plaintext is not None:
+        ber = metrics.bit_error_rate(original.plaintext, best.plaintext)
 
-    image_diff, diff_png = metrics.image_difference(original_image, modified_image)
+    image_diff, diff_png = metrics.image_difference(
+        original_image, best_image or modified_image
+    )
+    image_diff["aligned"] = aligned
 
     if not original.ok:
         verdict = "original_invalid"
-    elif not modified.header_ok:
+    elif not best.header_ok:
         verdict = "gagal_ekstraksi"
-    elif modified.hash_valid:
+    elif best.hash_valid:
         verdict = "utuh"
     elif ber is None:
         verdict = "tidak_terverifikasi"
@@ -153,7 +181,7 @@ def compare_stego(
 
     return CompareOutcome(
         original=original,
-        modified=modified,
+        modified=best,
         image=image_diff,
         diff_png=diff_png,
         ber=ber,
