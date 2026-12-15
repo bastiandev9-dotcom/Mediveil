@@ -76,8 +76,18 @@ class CompareRow:
     extras: dict = field(default_factory=dict)
 
 
-def _gray(image: Image.Image) -> np.ndarray:
+def _array(image: Image.Image) -> np.ndarray:
+    """Preserve color: L stays 2-D, RGB stays 3-D."""
+    if image.mode == "RGB":
+        return np.asarray(image.convert("RGB"), dtype=np.uint8)
     return np.asarray(image.convert("L"), dtype=np.uint8)
+
+
+def _plane(arr: np.ndarray) -> np.ndarray:
+    """Luma view used only for ROI heuristics."""
+    if arr.ndim == 2:
+        return arr
+    return np.asarray(Image.fromarray(arr, "RGB").convert("L"))
 
 
 def resolve_mask(
@@ -86,11 +96,11 @@ def resolve_mask(
     if roi_mode == "none":
         return None
     if roi_mode == "auto":
-        return roi.auto_mask(arr)
+        return roi.auto_mask(_plane(arr))
     if roi_mode == "manual":
         if not mask_raw:
             raise ValueError("mode ROI manual membutuhkan file mask")
-        return roi.load_mask(mask_raw, arr.shape)
+        return roi.load_mask(mask_raw, arr.shape[:2])
     raise ValueError(f"mode ROI tidak dikenal: {roi_mode}")
 
 
@@ -98,7 +108,7 @@ def _mask_candidates(
     arr: np.ndarray, roi_mode: str, mask_raw: bytes | None
 ) -> list[np.ndarray | None]:
     if roi_mode == "auto":
-        return list(roi.auto_mask_candidates(arr))
+        return list(roi.auto_mask_candidates(_plane(arr)))
     return [resolve_mask(arr, roi_mode, mask_raw)]
 
 
@@ -118,7 +128,7 @@ def embed_record(
     ecc: str = "none",
     parity: int = 0,
 ) -> EmbedOutcome:
-    arr = _gray(image)
+    arr = _array(image)
     mask = resolve_mask(arr, roi_mode, mask_raw)
     plaintext = packet.patient_to_json(record)
     payload = packet.encode(plaintext, password, method, ecc, parity)
@@ -154,7 +164,7 @@ def extract_record(
     roi_mode: str = "auto",
     mask_raw: bytes | None = None,
 ) -> ExtractOutcome:
-    arr = _gray(image)
+    arr = _array(image)
     masks = _mask_candidates(arr, roi_mode, mask_raw)
     methods = ["lsb", "pvd", "hybrid"] if method == "auto" else [method]
 
@@ -232,7 +242,7 @@ def extract_lenient(
     mask_raw: bytes | None = None,
 ) -> LenientOutcome:
     """Decode as much as possible even when the hash no longer matches."""
-    arr = _gray(image)
+    arr = _array(image)
     masks = _mask_candidates(arr, roi_mode, mask_raw)
     methods = ["lsb", "pvd", "hybrid"] if method == "auto" else [method]
     last_error: str | None = None

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import json
 
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app.main import app
-from helpers import RECORD, phantom, png_bytes
+from helpers import RECORD, color_phantom, phantom, png_bytes
 
 client = TestClient(app)
 
@@ -51,6 +53,18 @@ def test_capacity_returns_mask_and_overlay():
     assert body["overlay_png_b64"]
 
 
+def test_color_capacity():
+    response = client.post(
+        "/api/medical/capacity",
+        files=_files(png_bytes(color_phantom())),
+        data={"method": "hybrid", "roi_mode": "auto"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["capacity_bits"] > 0
+    assert body["overlay_png_b64"]
+
+
 def test_embed_download_extract():
     body = _embed()
     assert body["metrics"]["psnr"] > 30
@@ -58,6 +72,7 @@ def test_embed_download_extract():
 
     download = client.get(body["download_url"])
     assert download.status_code == 200
+    assert download.headers.get("content-disposition", "").startswith("attachment")
 
     response = client.post(
         "/api/medical/extract",
@@ -68,6 +83,33 @@ def test_embed_download_extract():
     result = response.json()
     assert result["ok"]
     assert result["hash_valid"]
+    assert result["record"] == RECORD
+
+
+def test_color_embed_download_extract():
+    response = client.post(
+        "/api/medical/embed",
+        files=_files(png_bytes(color_phantom())),
+        data={
+            "patient_json": json.dumps(RECORD),
+            "password": "pw",
+            "method": "hybrid",
+            "roi_mode": "auto",
+        },
+    )
+    assert response.status_code == 200, response.text
+    download = client.get(response.json()["download_url"])
+    assert download.status_code == 200
+    assert Image.open(io.BytesIO(download.content)).mode == "RGB"
+
+    extract = client.post(
+        "/api/medical/extract",
+        files=_files(download.content, "stego.png"),
+        data={"password": "pw", "method": "auto", "roi_mode": "auto"},
+    )
+    assert extract.status_code == 200
+    result = extract.json()
+    assert result["ok"]
     assert result["record"] == RECORD
 
 

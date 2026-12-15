@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Dropzone from "../Dropzone";
 import PatientForm from "../components/PatientForm";
 import MetricGrid from "../components/MetricGrid";
 import Badge from "../components/Badge";
+import CancelButton from "../components/CancelButton";
+import { useSessionState } from "../hooks/useSessionState";
 import {
   capacity,
   CapacityResult,
@@ -11,6 +13,7 @@ import {
   EmbedResult,
   EMPTY_RECORD,
   errorMessage,
+  isAbortError,
   Method,
   METHODS,
   PatientRecord,
@@ -33,7 +36,10 @@ export default function EmbedPage() {
   const [busy, setBusy] = useState(false);
   const [cap, setCap] = useState<CapacityResult | null>(null);
   const [capError, setCapError] = useState("");
-  const [result, setResult] = useState<EmbedResult | null>(null);
+  const [result, setResult] = useSessionState<EmbedResult | null>(
+    "mediveil.embed.result",
+    null,
+  );
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -41,34 +47,37 @@ export default function EmbedPage() {
       setCap(null);
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      capacity(file, method, roiMode, password, mask)
+      capacity(file, method, roiMode, password, mask, controller.signal)
         .then((data) => {
-          if (!cancelled) {
+          if (!controller.signal.aborted) {
             setCap(data);
             setCapError("");
           }
         })
         .catch((err) => {
-          if (!cancelled) {
-            setCap(null);
-            setCapError(errorMessage(err));
-          }
+          if (controller.signal.aborted || isAbortError(err)) return;
+          setCap(null);
+          setCapError(errorMessage(err));
         });
     }, 250);
     return () => {
-      cancelled = true;
       clearTimeout(timer);
+      controller.abort();
     };
   }, [file, method, roiMode, password, mask]);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const cancel = () => abortRef.current?.abort();
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!file) return setError("pilih citra medis dulu");
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(true);
     setError("");
-    setResult(null);
     try {
       setResult(
         await embed(
@@ -80,11 +89,13 @@ export default function EmbedPage() {
           ecc,
           ecc === "rs" ? parity : 0,
           mask,
+          controller.signal,
         ),
       );
     } catch (err: any) {
-      setError(errorMessage(err));
+      if (!isAbortError(err)) setError(errorMessage(err));
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setBusy(false);
     }
   };
@@ -97,12 +108,14 @@ export default function EmbedPage() {
           accept={IMAGE_ACCEPT}
           file={file}
           onFile={setFile}
+          disabled={busy}
         />
         <Dropzone
           label="Mask ROI (opsional, wajib untuk mode manual)"
           accept="image/png,image/bmp,image/tiff"
           file={mask}
           onFile={setMask}
+          disabled={busy}
         />
       </div>
 
@@ -194,13 +207,16 @@ export default function EmbedPage() {
         </div>
       )}
 
-      <button
-        type="submit"
-        disabled={busy || !file}
-        className="w-full rounded-lg bg-indigo-600 py-3 font-semibold transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        {busy ? "Menyisipkan…" : "Sisipkan Data Rekam Medis"}
-      </button>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <button
+          type="submit"
+          disabled={busy || !file}
+          className="flex-1 rounded-lg bg-indigo-600 py-3 font-semibold transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {busy ? "Menyisipkan…" : "Sisipkan Data Rekam Medis"}
+        </button>
+        <CancelButton busy={busy} onCancel={cancel} />
+      </div>
 
       {error && <p className="text-sm text-rose-400">{error}</p>}
 
@@ -222,6 +238,7 @@ export default function EmbedPage() {
           <MetricGrid metrics={result.metrics} />
           <a
             href={result.download_url.startsWith("/api") ? result.download_url : `/api${result.download_url}`}
+            download={result.output_name}
             className="inline-block rounded bg-emerald-600 px-4 py-2 font-medium hover:bg-emerald-500"
           >
             Unduh {result.output_name}

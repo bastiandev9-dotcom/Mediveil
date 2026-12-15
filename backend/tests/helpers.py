@@ -30,6 +30,20 @@ def phantom(size: int = 256, seed: int = 5) -> Image.Image:
     return Image.fromarray(arr, "L")
 
 
+def color_phantom(size: int = 128, seed: int = 5) -> Image.Image:
+    """Synthetic skin-like RGB image: brown base with a darker lesion."""
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:size, 0:size]
+    arr = np.zeros((size, size, 3), dtype=np.int16)
+    arr[..., 0] = 205
+    arr[..., 1] = 160
+    arr[..., 2] = 140
+    lesion = ((xx - size * 0.5) ** 2 + (yy - size * 0.5) ** 2) < (size * 0.18) ** 2
+    arr[lesion] = [95, 45, 40]
+    arr += rng.integers(-8, 9, arr.shape, dtype=np.int16)
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB")
+
+
 def png_bytes(image: Image.Image) -> bytes:
     buf = io.BytesIO()
     image.save(buf, format="PNG")

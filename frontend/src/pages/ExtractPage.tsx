@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Dropzone from "../Dropzone";
 import Badge from "../components/Badge";
+import CancelButton from "../components/CancelButton";
+import { useSessionState } from "../hooks/useSessionState";
 import {
   errorMessage,
   extract,
   ExtractResult,
+  isAbortError,
   Method,
   METHODS,
   PatientRecord,
@@ -32,20 +35,30 @@ export default function ExtractPage() {
   const [method, setMethod] = useState<Method | "auto">("auto");
   const [roiMode, setRoiMode] = useState<RoiMode>("auto");
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<ExtractResult | null>(null);
+  const [result, setResult] = useSessionState<ExtractResult | null>(
+    "mediveil.extract.result",
+    null,
+  );
   const [error, setError] = useState("");
+
+  const abortRef = useRef<AbortController | null>(null);
+  const cancel = () => abortRef.current?.abort();
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!file) return setError("pilih citra stego dulu");
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(true);
     setError("");
-    setResult(null);
     try {
-      setResult(await extract(file, password, method, roiMode, mask));
+      setResult(
+        await extract(file, password, method, roiMode, mask, controller.signal),
+      );
     } catch (err: any) {
-      setError(errorMessage(err));
+      if (!isAbortError(err)) setError(errorMessage(err));
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setBusy(false);
     }
   };
@@ -58,12 +71,14 @@ export default function ExtractPage() {
           accept={IMAGE_ACCEPT}
           file={file}
           onFile={setFile}
+          disabled={busy}
         />
         <Dropzone
           label="Mask ROI (opsional; sama seperti saat embed)"
           accept="image/png,image/bmp,image/tiff"
           file={mask}
           onFile={setMask}
+          disabled={busy}
         />
       </div>
 
@@ -107,13 +122,16 @@ export default function ExtractPage() {
         </label>
       </div>
 
-      <button
-        type="submit"
-        disabled={busy || !file}
-        className="w-full rounded-lg bg-indigo-600 py-3 font-semibold transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        {busy ? "Mengekstrak…" : "Ekstrak Data Rekam Medis"}
-      </button>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <button
+          type="submit"
+          disabled={busy || !file}
+          className="flex-1 rounded-lg bg-indigo-600 py-3 font-semibold transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {busy ? "Mengekstrak…" : "Ekstrak Data Rekam Medis"}
+        </button>
+        <CancelButton busy={busy} onCancel={cancel} />
+      </div>
 
       {error && <p className="text-sm text-rose-400">{error}</p>}
 

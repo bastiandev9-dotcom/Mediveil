@@ -47,11 +47,21 @@ export default function App() {
       </nav>
 
       <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6">
-        {tab === "embed" && <EmbedPage />}
-        {tab === "extract" && <ExtractPage />}
-        {tab === "analyze" && <AnalyzePage />}
-        {tab === "robustness" && <RobustnessPage />}
-        {tab === "compare" && <ComparePage />}
+        <div className={tab === "embed" ? "" : "hidden"}>
+          <EmbedPage />
+        </div>
+        <div className={tab === "extract" ? "" : "hidden"}>
+          <ExtractPage />
+        </div>
+        <div className={tab === "analyze" ? "" : "hidden"}>
+          <AnalyzePage />
+        </div>
+        <div className={tab === "robustness" ? "" : "hidden"}>
+          <RobustnessPage />
+        </div>
+        <div className={tab === "compare" ? "" : "hidden"}>
+          <ComparePage />
+        </div>
       </div>
 
       <footer className="mt-8 text-center text-xs text-slate-600">

@@ -1,22 +1,39 @@
 """End-to-end tests for the medical case."""
 
+import numpy as np
 import pytest
 from PIL import Image
 
 from app.core import hybrid, medical, packet
-from helpers import RECORD, phantom
+from helpers import RECORD, color_phantom, phantom
 
 
 @pytest.mark.parametrize("method", ["lsb", "pvd", "hybrid"])
 def test_embed_extract_roundtrip(method: str):
     img = phantom()
     out = medical.embed_record(img, RECORD, "pw", method=method, roi_mode="auto")
+    assert out.stego.mode == "L"
     assert out.metrics["psnr"] > 30
     ext = medical.extract_record(out.stego, "pw", method="auto", roi_mode="auto")
     assert ext.ok, ext.error
     assert ext.hash_valid
     assert ext.record == RECORD
     assert ext.method == method
+
+
+@pytest.mark.parametrize("method", ["lsb", "pvd", "hybrid"])
+def test_color_embed_extract_roundtrip(method: str):
+    img = color_phantom()
+    out = medical.embed_record(img, RECORD, "pw", method=method, roi_mode="auto")
+    assert out.stego.mode == "RGB"
+    ext = medical.extract_record(out.stego, "pw", method="auto", roi_mode="auto")
+    assert ext.ok, ext.error
+    assert ext.record == RECORD
+
+    mask = medical.resolve_mask(np.asarray(img), "auto", None)
+    before = np.asarray(img)
+    after = np.asarray(out.stego)
+    assert np.array_equal(before[mask], after[mask])
 
 
 def test_wrong_password_reports_integrity_failure():

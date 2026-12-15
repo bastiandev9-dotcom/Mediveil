@@ -97,7 +97,10 @@ def load_mask(raw: bytes, shape: tuple[int, int]) -> np.ndarray:
 
 def overlay(arr: np.ndarray, mask: np.ndarray | None) -> np.ndarray:
     """Return an RGB copy with protected pixels tinted red."""
-    rgb = np.stack([arr, arr, arr], axis=-1).astype(np.float64)
+    if arr.ndim == 2:
+        rgb = np.stack([arr, arr, arr], axis=-1).astype(np.float64)
+    else:
+        rgb = arr.astype(np.float64)
     if mask is not None and mask.any():
         red = np.array([255.0, 40.0, 40.0])
         rgb[mask] = 0.55 * rgb[mask] + 0.45 * red

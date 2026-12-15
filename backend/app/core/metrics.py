@@ -1,4 +1,4 @@
-"""Quality and payload metrics for stego images."""
+"""Quality and payload metrics for stego images (grayscale or color)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,15 @@ from PIL import Image
 from skimage.metrics import structural_similarity as ssim
 
 
-def _gray_float(image: Image.Image) -> np.ndarray:
-    return np.asarray(image.convert("L"), dtype=np.float64)
+def _aligned(original: Image.Image, stego: Image.Image) -> tuple[Image.Image, Image.Image]:
+    """Bring both images to the same mode so arrays can be compared."""
+    if original.mode == "RGB" or stego.mode == "RGB":
+        return original.convert("RGB"), stego.convert("RGB")
+    return original.convert("L"), stego.convert("L")
+
+
+def _as_float(image: Image.Image) -> np.ndarray:
+    return np.asarray(image, dtype=np.float64)
 
 
 def mse(a: np.ndarray, b: np.ndarray) -> float:
@@ -25,6 +32,8 @@ def psnr(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def ssim_index(a: np.ndarray, b: np.ndarray) -> float:
+    if a.ndim == 3:
+        return float(ssim(a, b, data_range=255.0, channel_axis=2))
     return float(ssim(a, b, data_range=255.0))
 
 
@@ -46,8 +55,9 @@ def bpp(used_bits: int, image: Image.Image) -> float:
 def image_metrics(
     original: Image.Image, stego: Image.Image, used_bits: int = 0
 ) -> dict:
-    a = _gray_float(original)
-    b = _gray_float(stego)
+    aligned_original, aligned_stego = _aligned(original, stego)
+    a = _as_float(aligned_original)
+    b = _as_float(aligned_stego)
     return {
         "psnr": psnr(a, b),
         "mse": mse(a, b),
@@ -58,10 +68,13 @@ def image_metrics(
 
 
 def diff_image(original: Image.Image, stego: Image.Image) -> Image.Image:
-    a = np.asarray(original.convert("L"), dtype=np.int16)
-    b = np.asarray(stego.convert("L"), dtype=np.int16)
-    diff = np.abs(a - b)
-    heat = np.clip(diff * 255.0 / 8.0, 0, 255).astype(np.uint8)
+    aligned_original, aligned_stego = _aligned(original, stego)
+    a = np.asarray(aligned_original, dtype=np.int16)
+    b = np.asarray(aligned_stego, dtype=np.int16)
+    delta = np.abs(a - b)
+    if delta.ndim == 3:
+        delta = delta.max(axis=2)
+    heat = np.clip(delta * 255.0 / 8.0, 0, 255).astype(np.uint8)
     return Image.fromarray(heat, "L").convert("RGB")
 
 

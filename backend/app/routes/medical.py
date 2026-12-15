@@ -32,7 +32,10 @@ def _read_image(raw: bytes, name: str = "") -> Image.Image:
     if name and not name.lower().endswith(SUPPORTED):
         raise HTTPException(415, f"format tidak didukung: {name}")
     try:
-        return Image.open(io.BytesIO(raw)).convert("L")
+        img = Image.open(io.BytesIO(raw))
+        if img.mode in ("L", "I", "I;16", "F"):
+            return img.convert("L")
+        return img.convert("RGB")
     except (UnidentifiedImageError, OSError) as exc:
         raise HTTPException(400, f"citra tidak bisa dibaca: {exc}") from exc
 
@@ -80,7 +83,7 @@ async def capacity(
         method = "hybrid"
     img = _read_image(await file.read(), file.filename or "")
     mask_raw = await mask.read() if mask else None
-    arr = medical._gray(img)
+    arr = medical._array(img)
     try:
         resolved = medical.resolve_mask(arr, roi_mode, mask_raw)
     except ValueError as exc:
@@ -290,4 +293,4 @@ async def download(name: str) -> FileResponse:
     path = temp.ensure_root() / name
     if not path.is_file():
         raise HTTPException(404, "file tidak ditemukan")
-    return FileResponse(path)
+    return FileResponse(path, filename=name, content_disposition_type="attachment")

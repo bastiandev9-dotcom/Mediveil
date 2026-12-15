@@ -29,6 +29,20 @@ def test_small_change_has_high_psnr():
     assert 0 < m["ssim"] <= 1
 
 
+def test_color_metrics():
+    rng = np.random.default_rng(3)
+    img = Image.fromarray(
+        rng.integers(0, 256, (64, 64, 3), dtype=np.uint8), "RGB"
+    )
+    arr = np.asarray(img).copy()
+    arr[0, 0, 0] ^= 1
+    changed = Image.fromarray(arr, "RGB")
+    m = metrics.image_metrics(img, changed)
+    assert m["psnr"] > 50
+    assert 0 < m["ssim"] <= 1
+    assert metrics.diff_image(img, changed).mode == "RGB"
+
+
 def test_bit_error_rate():
     assert metrics.bit_error_rate(b"\x00", b"\x00") == 0.0
     assert metrics.bit_error_rate(b"\x00", b"\xff") == 1.0

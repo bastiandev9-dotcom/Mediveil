@@ -61,3 +61,14 @@ def test_overlay_tints_roi():
     rgb = roi.overlay(arr, mask)
     assert rgb.shape == (16, 16, 3)
     assert rgb[0, 0, 0] > arr[0, 0]
+
+
+def test_overlay_tints_color_roi():
+    arr = np.zeros((16, 16, 3), dtype=np.uint8)
+    arr[..., 0] = 100
+    mask = np.zeros((16, 16), dtype=bool)
+    mask[:4, :4] = True
+    rgb = roi.overlay(arr, mask)
+    assert rgb.shape == (16, 16, 3)
+    assert rgb[0, 0, 0] > arr[0, 0, 0]
+    assert np.array_equal(rgb[8, 8], arr[8, 8])

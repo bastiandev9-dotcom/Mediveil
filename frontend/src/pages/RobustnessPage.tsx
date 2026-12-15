@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Dropzone from "../Dropzone";
 import Badge from "../components/Badge";
+import CancelButton from "../components/CancelButton";
+import { useSessionState } from "../hooks/useSessionState";
 import {
   errorMessage,
+  isAbortError,
   listAttacks,
   Method,
   METHODS,
@@ -27,7 +30,10 @@ export default function RobustnessPage() {
   >([]);
   const [selected, setSelected] = useState<string[]>(DEFAULT_ATTACKS);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<RobustnessResult | null>(null);
+  const [result, setResult] = useSessionState<RobustnessResult | null>(
+    "mediveil.robustness.result",
+    null,
+  );
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -43,20 +49,33 @@ export default function RobustnessPage() {
         : [...current, name],
     );
 
+  const abortRef = useRef<AbortController | null>(null);
+  const cancel = () => abortRef.current?.abort();
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!file) return setError("pilih citra stego dulu");
     if (selected.length === 0) return setError("pilih minimal satu serangan");
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(true);
     setError("");
-    setResult(null);
     try {
       setResult(
-        await robustness(file, password, method, roiMode, selected, mask),
+        await robustness(
+          file,
+          password,
+          method,
+          roiMode,
+          selected,
+          mask,
+          controller.signal,
+        ),
       );
     } catch (err: any) {
-      setError(errorMessage(err));
+      if (!isAbortError(err)) setError(errorMessage(err));
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setBusy(false);
     }
   };
@@ -69,12 +88,14 @@ export default function RobustnessPage() {
           accept={IMAGE_ACCEPT}
           file={file}
           onFile={setFile}
+          disabled={busy}
         />
         <Dropzone
           label="Mask ROI (opsional)"
           accept="image/png,image/bmp,image/tiff"
           file={mask}
           onFile={setMask}
+          disabled={busy}
         />
       </div>
 
@@ -147,13 +168,16 @@ export default function RobustnessPage() {
         </div>
       </fieldset>
 
-      <button
-        type="submit"
-        disabled={busy || !file}
-        className="w-full rounded-lg bg-indigo-600 py-3 font-semibold transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        {busy ? "Menguji…" : "Uji Ketahanan"}
-      </button>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <button
+          type="submit"
+          disabled={busy || !file}
+          className="flex-1 rounded-lg bg-indigo-600 py-3 font-semibold transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {busy ? "Menguji…" : "Uji Ketahanan"}
+        </button>
+        <CancelButton busy={busy} onCancel={cancel} />
+      </div>
 
       {error && <p className="text-sm text-rose-400">{error}</p>}
 

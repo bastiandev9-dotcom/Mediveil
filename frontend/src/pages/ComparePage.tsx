@@ -1,12 +1,15 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Dropzone from "../Dropzone";
 import PatientForm from "../components/PatientForm";
 import Badge from "../components/Badge";
+import CancelButton from "../components/CancelButton";
+import { useSessionState } from "../hooks/useSessionState";
 import {
   compare,
   CompareRow,
   EMPTY_RECORD,
   errorMessage,
+  isAbortError,
   PatientRecord,
   RoiMode,
 } from "../api";
@@ -43,8 +46,14 @@ export default function ComparePage() {
   });
   const [parity, setParity] = useState(32);
   const [busy, setBusy] = useState(false);
-  const [rows, setRows] = useState<CompareRow[] | null>(null);
+  const [rows, setRows] = useSessionState<CompareRow[] | null>(
+    "mediveil.compare.rows",
+    null,
+  );
   const [error, setError] = useState("");
+
+  const abortRef = useRef<AbortController | null>(null);
+  const cancel = () => abortRef.current?.abort();
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,9 +78,10 @@ export default function ComparePage() {
     }
     if (methods.length === 0) return setError("pilih minimal satu varian");
 
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(true);
     setError("");
-    setRows(null);
     try {
       setRows(
         await compare(
@@ -82,11 +92,13 @@ export default function ComparePage() {
           parities,
           roiMode,
           mask,
+          controller.signal,
         ),
       );
     } catch (err: any) {
-      setError(errorMessage(err));
+      if (!isAbortError(err)) setError(errorMessage(err));
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setBusy(false);
     }
   };
@@ -99,12 +111,14 @@ export default function ComparePage() {
           accept={IMAGE_ACCEPT}
           file={file}
           onFile={setFile}
+          disabled={busy}
         />
         <Dropzone
           label="Mask ROI (opsional)"
           accept="image/png,image/bmp,image/tiff"
           file={mask}
           onFile={setMask}
+          disabled={busy}
         />
       </div>
 
@@ -169,13 +183,16 @@ export default function ComparePage() {
         </div>
       </fieldset>
 
-      <button
-        type="submit"
-        disabled={busy || !file}
-        className="w-full rounded-lg bg-indigo-600 py-3 font-semibold transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        {busy ? "Membandingkan…" : "Jalankan Perbandingan"}
-      </button>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <button
+          type="submit"
+          disabled={busy || !file}
+          className="flex-1 rounded-lg bg-indigo-600 py-3 font-semibold transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {busy ? "Membandingkan…" : "Jalankan Perbandingan"}
+        </button>
+        <CancelButton busy={busy} onCancel={cancel} />
+      </div>
 
       {error && <p className="text-sm text-rose-400">{error}</p>}
 

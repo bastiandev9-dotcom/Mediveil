@@ -47,6 +47,26 @@ DATASETS: dict[str, dict] = {
         "md5": "d6a3c71de1b945ea11211b03746c1fe1",
         "size": 224,
     },
+    "dermamnist": {
+        "url": f"{_ZENODO}/dermamnist.npz?download=1",
+        "md5": "0744692d530f8e62ec473284d019b0c7",
+        "size": 28,
+    },
+    "dermamnist_64": {
+        "url": f"{_ZENODO}/dermamnist_64.npz?download=1",
+        "md5": "b70a2f5635c6199aeaa28c31d7202e1f",
+        "size": 64,
+    },
+    "dermamnist_128": {
+        "url": f"{_ZENODO}/dermamnist_128.npz?download=1",
+        "md5": "2defd784463fa5243564e855ed717de1",
+        "size": 128,
+    },
+    "dermamnist_224": {
+        "url": f"{_ZENODO}/dermamnist_224.npz?download=1",
+        "md5": "8974907d8e169bef5f5b96bc506ae45d",
+        "size": 224,
+    },
 }
 
 
@@ -164,7 +184,15 @@ def load_images(
     images = load_array(name, dest, split)
     if limit is not None:
         images = images[:limit]
-    return [Image.fromarray(img).convert("L") for img in images]
+    out: list[Image.Image] = []
+    for img in images:
+        if img.ndim == 2:
+            out.append(Image.fromarray(img).convert("L"))
+        elif img.ndim == 3 and img.shape[-1] == 3:
+            out.append(Image.fromarray(img, "RGB"))
+        else:
+            raise ValueError(f"jumlah kanal tidak didukung: {img.shape}")
+    return out
 
 
 def _cmd_list(_: argparse.Namespace) -> None:

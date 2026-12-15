@@ -113,6 +113,14 @@ export function errorMessage(err: any): string {
   return err?.message ?? String(err);
 }
 
+export function isAbortError(err: any): boolean {
+  return (
+    axios.isCancel(err) ||
+    err?.code === "ERR_CANCELED" ||
+    err?.name === "CanceledError"
+  );
+}
+
 export function downloadUrl(path: string): string {
   return path.startsWith("/api") ? path : `/api${path}`;
 }
@@ -127,6 +135,7 @@ export async function capacity(
   roiMode: RoiMode,
   password: string,
   mask: File | null,
+  signal?: AbortSignal,
 ): Promise<CapacityResult> {
   const form = new FormData();
   form.append("file", file);
@@ -134,7 +143,9 @@ export async function capacity(
   form.append("roi_mode", roiMode);
   form.append("password", password);
   attach(form, "mask", mask);
-  const { data } = await api.post<CapacityResult>("/medical/capacity", form);
+  const { data } = await api.post<CapacityResult>("/medical/capacity", form, {
+    signal,
+  });
   return data;
 }
 
@@ -147,6 +158,7 @@ export async function embed(
   ecc: Ecc,
   parity: number,
   mask: File | null,
+  signal?: AbortSignal,
 ): Promise<EmbedResult> {
   const form = new FormData();
   form.append("file", file);
@@ -157,7 +169,9 @@ export async function embed(
   form.append("ecc", ecc);
   form.append("parity", String(parity));
   attach(form, "mask", mask);
-  const { data } = await api.post<EmbedResult>("/medical/embed", form);
+  const { data } = await api.post<EmbedResult>("/medical/embed", form, {
+    signal,
+  });
   return data;
 }
 
@@ -167,6 +181,7 @@ export async function extract(
   method: Method | "auto",
   roiMode: RoiMode,
   mask: File | null,
+  signal?: AbortSignal,
 ): Promise<ExtractResult> {
   const form = new FormData();
   form.append("file", file);
@@ -174,7 +189,9 @@ export async function extract(
   form.append("method", method);
   form.append("roi_mode", roiMode);
   attach(form, "mask", mask);
-  const { data } = await api.post<ExtractResult>("/medical/extract", form);
+  const { data } = await api.post<ExtractResult>("/medical/extract", form, {
+    signal,
+  });
   return data;
 }
 
@@ -185,6 +202,7 @@ export async function analyze(
   method: Method | "auto",
   roiMode: RoiMode,
   mask: File | null,
+  signal?: AbortSignal,
 ): Promise<AnalyzeResult> {
   const form = new FormData();
   form.append("original", original);
@@ -193,7 +211,9 @@ export async function analyze(
   form.append("method", method);
   form.append("roi_mode", roiMode);
   attach(form, "mask", mask);
-  const { data } = await api.post<AnalyzeResult>("/medical/analyze", form);
+  const { data } = await api.post<AnalyzeResult>("/medical/analyze", form, {
+    signal,
+  });
   return data;
 }
 
@@ -204,6 +224,7 @@ export async function robustness(
   roiMode: RoiMode,
   attacks: string[],
   mask: File | null,
+  signal?: AbortSignal,
 ): Promise<RobustnessResult> {
   const form = new FormData();
   form.append("file", file);
@@ -212,7 +233,9 @@ export async function robustness(
   form.append("roi_mode", roiMode);
   form.append("attacks", attacks.join(","));
   attach(form, "mask", mask);
-  const { data } = await api.post<RobustnessResult>("/medical/robustness", form);
+  const { data } = await api.post<RobustnessResult>("/medical/robustness", form, {
+    signal,
+  });
   return data;
 }
 
@@ -224,6 +247,7 @@ export async function compare(
   parities: number[],
   roiMode: RoiMode,
   mask: File | null,
+  signal?: AbortSignal,
 ): Promise<CompareRow[]> {
   const form = new FormData();
   form.append("file", file);
@@ -236,6 +260,7 @@ export async function compare(
   const { data } = await api.post<{ rows: CompareRow[] }>(
     "/medical/compare",
     form,
+    { signal },
   );
   return data.rows;
 }

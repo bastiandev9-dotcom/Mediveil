@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Dropzone from "../Dropzone";
 import Badge from "../components/Badge";
+import CancelButton from "../components/CancelButton";
 import MetricGrid from "../components/MetricGrid";
+import { useSessionState } from "../hooks/useSessionState";
 import {
   analyze,
   AnalyzeResult,
   errorMessage,
+  isAbortError,
   Method,
   METHODS,
   RoiMode,
@@ -23,20 +26,38 @@ export default function AnalyzePage() {
   const [method, setMethod] = useState<Method | "auto">("auto");
   const [roiMode, setRoiMode] = useState<RoiMode>("auto");
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<AnalyzeResult | null>(null);
+  const [result, setResult] = useSessionState<AnalyzeResult | null>(
+    "mediveil.analyze.result",
+    null,
+  );
   const [error, setError] = useState("");
+
+  const abortRef = useRef<AbortController | null>(null);
+  const cancel = () => abortRef.current?.abort();
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!original || !stego) return setError("pilih citra asli dan stego");
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(true);
     setError("");
-    setResult(null);
     try {
-      setResult(await analyze(original, stego, password, method, roiMode, mask));
+      setResult(
+        await analyze(
+          original,
+          stego,
+          password,
+          method,
+          roiMode,
+          mask,
+          controller.signal,
+        ),
+      );
     } catch (err: any) {
-      setError(errorMessage(err));
+      if (!isAbortError(err)) setError(errorMessage(err));
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setBusy(false);
     }
   };
@@ -49,18 +70,21 @@ export default function AnalyzePage() {
           accept={IMAGE_ACCEPT}
           file={original}
           onFile={setOriginal}
+          disabled={busy}
         />
         <Dropzone
           label="Citra stego"
           accept={IMAGE_ACCEPT}
           file={stego}
           onFile={setStego}
+          disabled={busy}
         />
         <Dropzone
           label="Mask ROI (opsional)"
           accept="image/png,image/bmp,image/tiff"
           file={mask}
           onFile={setMask}
+          disabled={busy}
         />
       </div>
 
@@ -104,13 +128,16 @@ export default function AnalyzePage() {
         </label>
       </div>
 
-      <button
-        type="submit"
-        disabled={busy || !original || !stego}
-        className="w-full rounded-lg bg-indigo-600 py-3 font-semibold transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        {busy ? "Menganalisis…" : "Analisis Kualitas"}
-      </button>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <button
+          type="submit"
+          disabled={busy || !original || !stego}
+          className="flex-1 rounded-lg bg-indigo-600 py-3 font-semibold transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {busy ? "Menganalisis…" : "Analisis Kualitas"}
+        </button>
+        <CancelButton busy={busy} onCancel={cancel} />
+      </div>
 
       {error && <p className="text-sm text-rose-400">{error}</p>}
 

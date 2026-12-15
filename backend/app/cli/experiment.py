@@ -76,6 +76,20 @@ def synthetic_image(size: int = 128, seed: int = 1) -> Image.Image:
     return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "L")
 
 
+def synthetic_color_image(size: int = 128, seed: int = 1) -> Image.Image:
+    """Skin-like color phantom: brown base, darker lesion, and texture."""
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:size, 0:size]
+    arr = np.zeros((size, size, 3), dtype=np.float64)
+    arr[..., 0] = 205
+    arr[..., 1] = 160
+    arr[..., 2] = 140
+    lesion = ((xx - size * 0.5) ** 2 + (yy - size * 0.5) ** 2) < (size * 0.18) ** 2
+    arr[lesion] = [95, 45, 40]
+    arr += rng.normal(0, 8, arr.shape)
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB")
+
+
 def make_record(target_bytes: int) -> dict:
     """A patient record whose JSON encoding is at least ``target_bytes``."""
     record = dict(BASE_RECORD)
@@ -169,7 +183,7 @@ def _max_embedding(
     roi_mode: str,
     mask_raw: bytes | None,
 ) -> tuple[int, dict, medical.EmbedOutcome, float] | None:
-    lo, hi = 0, image.width * image.height
+    lo, hi = 0, image.width * image.height * 2
     best: tuple[int, dict, medical.EmbedOutcome, float] | None = None
     while lo <= hi:
         mid = (lo + hi) // 2
@@ -261,6 +275,12 @@ def run(args: argparse.Namespace) -> Path:
             synthetic_image(args.size, args.seed + i) for i in range(args.images)
         ]
         names = [f"synthetic_{i:02d}" for i in range(len(images))]
+    elif args.source == "synthetic-color":
+        images = [
+            synthetic_color_image(args.size, args.seed + i)
+            for i in range(args.images)
+        ]
+        names = [f"synthetic_color_{i:02d}" for i in range(len(images))]
     else:
         images = load_images(args.dataset, Path(args.dest), args.split, args.images)
         names = [f"{args.dataset}_{args.split}_{i:02d}" for i in range(len(images))]
@@ -545,7 +565,9 @@ varian {html.escape(', '.join(labels))}</p>
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Runner eksperimen steganografi medis")
-    parser.add_argument("--source", choices=["medmnist", "synthetic"], default="medmnist")
+    parser.add_argument(
+        "--source", choices=["medmnist", "synthetic", "synthetic-color"], default="medmnist"
+    )
     parser.add_argument("--dataset", default="pneumoniamnist_128")
     parser.add_argument("--dest", default=str(DEFAULT_DEST))
     parser.add_argument("--split", default="test", choices=["train", "val", "test"])
