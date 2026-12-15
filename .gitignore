@@ -1,0 +1,28 @@
+# Environment
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node / frontend
+frontend/node_modules/
+frontend/dist/
+
+# Temp media produced by the API
+temp_files/
+backend/temp_files/
+
+# Dataset & experiment output
+data/
+results/
+*.npz
+backend/tests/_tmp/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+
+# Build artifacts
+*.tsbuildinfo
