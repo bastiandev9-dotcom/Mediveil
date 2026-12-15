@@ -15,14 +15,6 @@ class PatientRecord(BaseModel):
     notes: str = Field("", max_length=2000)
 
 
-class CapacityResponse(BaseModel):
-    capacity_bits: int
-    pixels: int
-    roi_ratio: float
-    mask_png_b64: str
-    overlay_png_b64: str
-
-
 class EmbedResponse(BaseModel):
     method: str
     ecc: str

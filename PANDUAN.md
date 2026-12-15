@@ -57,37 +57,29 @@ npm run build    # build frontend
 ## 4. Alur Sisipkan
 
 1. Pilih **Citra medis (carrier)** berformat PNG/BMP/TIFF/JPEG. Grayscale (X-ray/CT/MRI) atau berwarna (mis. citra kulit); ukuran 128x128 atau lebih besar disarankan. Output mengikuti mode input: grayscale tetap grayscale, berwarna tetap berwarna (alpha dibuang).
-2. Opsional: unggah **Mask ROI** (wajib jika memilih mode ROI manual).
-3. Isi data pasien fiktif: nama, no. rekam medis, usia, jenis kelamin, diagnosis, hasil lab, dan catatan.
-4. Pilih **Metode**:
+2. Isi data pasien fiktif: nama, no. rekam medis, usia, jenis kelamin, diagnosis, hasil lab, dan catatan.
+3. Pilih **Metode**:
    - `Hybrid PVD-LSB` (default)
    - `PVD`
    - `LSB`
-5. Pilih **ROI**:
-   - `Auto (Otsu)` - area gelap dianggap ROI.
-   - `Manual (mask)` - putih pada mask berarti ROI.
-   - `Tanpa ROI` - seluruh citra dipakai.
-6. Pilih **ECC**:
+4. Pilih **ECC**:
    - `Tanpa ECC`
    - `Reed-Solomon` lalu isi **Parity RS** (1-64).
-7. Isi **Password** bila ingin enkripsi AES-256-GCM. Password juga menentukan urutan pasangan piksel.
-8. Tunggu preview kapasitas: jumlah bit, persentase ROI, dan overlay area yang dilindungi.
-9. Klik **Sisipkan Data Rekam Medis**.
-10. Periksa PSNR/MSE/SSIM/bpp, lalu klik **Unduh stego_medis.png**.
+5. Isi **Password** bila ingin enkripsi AES-256-GCM. Password juga menentukan urutan pasangan piksel.
+6. Klik **Sisipkan Data Rekam Medis**.
+7. Periksa PSNR/MSE/SSIM/bpp, lalu klik **Unduh stego_medis.png**.
 
 Output selalu PNG lossless.
 
 ## 5. Alur Ekstrak
 
 1. Unggah **Citra stego medis**.
-2. Jika saat sisip memakai ROI manual, unggah **mask yang sama**.
-3. Pilih **Metode**:
+2. Pilih **Metode**:
    - `Auto (coba semua)` - disarankan.
    - Atau pilih metode spesifik.
-4. Pilih **ROI** yang sama seperti saat sisip.
-5. Masukkan **Password** yang sama.
-6. Klik **Ekstrak Data Rekam Medis**.
-7. Periksa badge:
+3. Masukkan **Password** yang sama.
+4. Klik **Ekstrak Data Rekam Medis**.
+5. Periksa badge:
    - Data terekstrak / gagal
    - SHA-256 valid / tidak cocok
    - Terenkripsi / plain
@@ -98,7 +90,7 @@ Jika hash tidak cocok, data rusak, password salah, atau citra telah dimodifikasi
 ## 6. Alur Analisis
 
 1. Unggah **Citra asli** dan **Citra stego**.
-2. Opsional: unggah mask ROI, isi password, pilih metode/ROI.
+2. Isi password dan pilih metode.
 3. Klik **Analisis Kualitas**.
 4. Baca:
    - PSNR, MSE, SSIM, bpp
@@ -111,7 +103,7 @@ Interpretasi singkat: PSNR di atas 40 dB baik, di atas 50 dB sangat baik; SSIM m
 ## 7. Alur Ketahanan
 
 1. Unggah **Citra stego medis** yang memang bisa diekstrak.
-2. Isi password, pilih **Metode** (tidak tersedia mode auto), dan ROI.
+2. Isi password dan pilih **Metode** (tidak tersedia mode auto).
 3. Centang serangan:
    - JPEG q90 / q70 / q50
    - Gaussian noise (0.001 / 0.01)
@@ -129,9 +121,9 @@ LSB/PVD memang rapuh terhadap kompresi lossy. Bandingkan hasil sebelum dan sesud
 
 ## 8. Alur Perbandingan
 
-1. Unggah **Citra medis (carrier)** dan opsional mask ROI.
+1. Unggah **Citra medis (carrier)**.
 2. Isi data pasien yang sama seperti saat sisip.
-3. Isi password, pilih ROI, dan parity RS.
+3. Isi password dan parity RS.
 4. Centang varian yang dibandingkan:
    - `LSB murni`
    - `PVD murni`
@@ -166,7 +158,7 @@ npm run experiment -- --images 10 --sizes 100,500,1000,max `
 
 # DermaMNIST berwarna
 npm run experiment -- --dataset dermamnist_128 --images 10 `
-  --sizes 100,500 --methods lsb,pvd,hybrid,hybrid-ecc --roi auto
+  --sizes 100,500 --methods lsb,pvd,hybrid,hybrid-ecc
 ```
 
 Output di `results/<timestamp>/`:
@@ -184,10 +176,9 @@ Dataset disimpan di `data/`. Kedua folder di-gitignore.
 | Masalah | Solusi |
 | --- | --- |
 | `ModuleNotFoundError: No module named 'app'` | Jalankan dari folder `backend` atau pakai `npm run backend`. |
-| Kapasitas tidak cukup | Kurangi ukuran data, pilih metode lain, atau kurangi area ROI. |
-| Ekstraksi gagal padahal data ada | Pastikan password, metode, mode ROI, dan mask sama seperti saat sisip. Coba metode `Auto`. Pastikan mode citra tidak berubah (grayscale jangan disimpan ulang sebagai RGB). |
+| Kapasitas tidak cukup | Kurangi ukuran data atau pilih metode lain. |
+| Ekstraksi gagal padahal data ada | Pastikan password dan metode sama seperti saat sisip. Coba metode `Auto`. Pastikan mode citra tidak berubah (grayscale jangan disimpan ulang sebagai RGB). |
 | Hash tidak cocok | Password salah atau citra dimodifikasi/dikompresi. |
-| Mask manual ditolak | Ukuran mask harus sama dengan citra dan mode ROI harus `Manual`. |
 | Port 8000/5173 dipakai | Hentikan proses lain atau ganti port; jika port backend berubah, sesuaikan proxy di `frontend/vite.config.ts`. |
 | Dataset tidak ditemukan | Jalankan `npm run dataset -- download --name pneumoniamnist_128`. |
 | Unduhan dataset lambat | Ulangi perintah; file diverifikasi MD5. Alternatif: unduh manual dari Zenodo ke `data/`. |
@@ -195,7 +186,7 @@ Dataset disimpan di `data/`. Kedua folder di-gitignore.
 ### Batasan penting
 
 - LSB/PVD rapuh terhadap kompresi lossy, resize, dan noise.
-- Auto-ROI adalah heuristik Otsu, bukan segmentasi organ.
+- ROI masking tidak termasuk versi ini; seluruh area citra dapat terpakai.
 - Belum mendukung DICOM; input PNG/BMP/TIFF/JPEG, output PNG.
 - Citra berwarna: alpha dibuang; mode citra (grayscale/RGB) harus sama saat ekstraksi.
 - Header hanya dilindungi CRC-8, bukan tanda tangan kriptografis.

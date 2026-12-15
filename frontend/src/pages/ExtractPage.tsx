@@ -11,7 +11,6 @@ import {
   Method,
   METHODS,
   PatientRecord,
-  RoiMode,
 } from "../api";
 
 const input =
@@ -30,10 +29,8 @@ const FIELDS: { key: keyof PatientRecord; label: string }[] = [
 
 export default function ExtractPage() {
   const [file, setFile] = useState<File | null>(null);
-  const [mask, setMask] = useState<File | null>(null);
   const [password, setPassword] = useState("");
   const [method, setMethod] = useState<Method | "auto">("auto");
-  const [roiMode, setRoiMode] = useState<RoiMode>("auto");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useSessionState<ExtractResult | null>(
     "mediveil.extract.result",
@@ -53,7 +50,7 @@ export default function ExtractPage() {
     setError("");
     try {
       setResult(
-        await extract(file, password, method, roiMode, mask, controller.signal),
+        await extract(file, password, method, controller.signal),
       );
     } catch (err: any) {
       if (!isAbortError(err)) setError(errorMessage(err));
@@ -65,24 +62,15 @@ export default function ExtractPage() {
 
   return (
     <form onSubmit={submit} className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Dropzone
-          label="Citra stego medis"
-          accept={IMAGE_ACCEPT}
-          file={file}
-          onFile={setFile}
-          disabled={busy}
-        />
-        <Dropzone
-          label="Mask ROI (opsional; sama seperti saat embed)"
-          accept="image/png,image/bmp,image/tiff"
-          file={mask}
-          onFile={setMask}
-          disabled={busy}
-        />
-      </div>
+      <Dropzone
+        label="Citra stego medis"
+        accept={IMAGE_ACCEPT}
+        file={file}
+        onFile={setFile}
+        disabled={busy}
+      />
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1">
           <span className="text-xs text-slate-400">Metode</span>
           <select
@@ -96,18 +84,6 @@ export default function ExtractPage() {
                 {m.label}
               </option>
             ))}
-          </select>
-        </label>
-        <label className="space-y-1">
-          <span className="text-xs text-slate-400">ROI</span>
-          <select
-            className={input}
-            value={roiMode}
-            onChange={(e) => setRoiMode(e.target.value as RoiMode)}
-          >
-            <option value="auto">Auto (Otsu)</option>
-            <option value="manual">Manual (mask)</option>
-            <option value="none">Tanpa ROI</option>
           </select>
         </label>
         <label className="space-y-1">

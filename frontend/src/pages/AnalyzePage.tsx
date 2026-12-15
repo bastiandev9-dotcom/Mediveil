@@ -11,7 +11,6 @@ import {
   isAbortError,
   Method,
   METHODS,
-  RoiMode,
 } from "../api";
 
 const input =
@@ -21,10 +20,8 @@ const IMAGE_ACCEPT = ".png,.bmp,.tif,.tiff,.jpg,.jpeg";
 export default function AnalyzePage() {
   const [original, setOriginal] = useState<File | null>(null);
   const [stego, setStego] = useState<File | null>(null);
-  const [mask, setMask] = useState<File | null>(null);
   const [password, setPassword] = useState("");
   const [method, setMethod] = useState<Method | "auto">("auto");
-  const [roiMode, setRoiMode] = useState<RoiMode>("auto");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useSessionState<AnalyzeResult | null>(
     "mediveil.analyze.result",
@@ -49,8 +46,6 @@ export default function AnalyzePage() {
           stego,
           password,
           method,
-          roiMode,
-          mask,
           controller.signal,
         ),
       );
@@ -64,7 +59,7 @@ export default function AnalyzePage() {
 
   return (
     <form onSubmit={submit} className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2">
         <Dropzone
           label="Citra asli"
           accept={IMAGE_ACCEPT}
@@ -79,16 +74,9 @@ export default function AnalyzePage() {
           onFile={setStego}
           disabled={busy}
         />
-        <Dropzone
-          label="Mask ROI (opsional)"
-          accept="image/png,image/bmp,image/tiff"
-          file={mask}
-          onFile={setMask}
-          disabled={busy}
-        />
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1">
           <span className="text-xs text-slate-400">Metode</span>
           <select
@@ -102,18 +90,6 @@ export default function AnalyzePage() {
                 {m.label}
               </option>
             ))}
-          </select>
-        </label>
-        <label className="space-y-1">
-          <span className="text-xs text-slate-400">ROI</span>
-          <select
-            className={input}
-            value={roiMode}
-            onChange={(e) => setRoiMode(e.target.value as RoiMode)}
-          >
-            <option value="auto">Auto (Otsu)</option>
-            <option value="manual">Manual (mask)</option>
-            <option value="none">Tanpa ROI</option>
           </select>
         </label>
         <label className="space-y-1">

@@ -1,4 +1,4 @@
-"""Case orchestration: medical records embedded into grayscale medical images."""
+"""Case orchestration: medical records embedded into grayscale or color images."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from PIL import Image
 
-from app.core import attacks, crypto, hybrid, metrics, packet, roi
+from app.core import attacks, crypto, hybrid, metrics, packet
 
 
 @dataclass
@@ -76,72 +76,26 @@ class CompareRow:
     extras: dict = field(default_factory=dict)
 
 
-def _array(image: Image.Image) -> np.ndarray:
-    """Preserve color: L stays 2-D, RGB stays 3-D."""
-    if image.mode == "RGB":
-        return np.asarray(image.convert("RGB"), dtype=np.uint8)
-    return np.asarray(image.convert("L"), dtype=np.uint8)
-
-
-def _plane(arr: np.ndarray) -> np.ndarray:
-    """Luma view used only for ROI heuristics."""
-    if arr.ndim == 2:
-        return arr
-    return np.asarray(Image.fromarray(arr, "RGB").convert("L"))
-
-
-def resolve_mask(
-    arr: np.ndarray, roi_mode: str, mask_raw: bytes | None
-) -> np.ndarray | None:
-    if roi_mode == "none":
-        return None
-    if roi_mode == "auto":
-        return roi.auto_mask(_plane(arr))
-    if roi_mode == "manual":
-        if not mask_raw:
-            raise ValueError("mode ROI manual membutuhkan file mask")
-        return roi.load_mask(mask_raw, arr.shape[:2])
-    raise ValueError(f"mode ROI tidak dikenal: {roi_mode}")
-
-
-def _mask_candidates(
-    arr: np.ndarray, roi_mode: str, mask_raw: bytes | None
-) -> list[np.ndarray | None]:
-    if roi_mode == "auto":
-        return list(roi.auto_mask_candidates(_plane(arr)))
-    return [resolve_mask(arr, roi_mode, mask_raw)]
-
-
-def roi_ratio(mask: np.ndarray | None, shape: tuple[int, int]) -> float:
-    if mask is None:
-        return 0.0
-    return float(mask.sum()) / float(shape[0] * shape[1])
-
-
 def embed_record(
     image: Image.Image,
     record: dict,
     password: str | None,
     method: str = "hybrid",
-    roi_mode: str = "auto",
-    mask_raw: bytes | None = None,
     ecc: str = "none",
     parity: int = 0,
 ) -> EmbedOutcome:
-    arr = _array(image)
-    mask = resolve_mask(arr, roi_mode, mask_raw)
     plaintext = packet.patient_to_json(record)
     payload = packet.encode(plaintext, password, method, ecc, parity)
     used_bits = len(payload) * 8
 
-    capacity = hybrid.capacity_bits(image, method, mask, password)
+    capacity = hybrid.capacity_bits(image, method, password)
     if used_bits > capacity:
         raise hybrid.CapacityError(
             f"kapasitas tidak cukup: butuh {used_bits} bit, tersedia {capacity} bit. "
-            "Kurangi ukuran data, pakai metode lain, atau kurangi area ROI."
+            "Kurangi ukuran data atau pakai metode lain."
         )
 
-    stego = hybrid.embed(image, payload, method, mask, password)
+    stego = hybrid.embed(image, payload, method, password)
     quality = metrics.image_metrics(image, stego, used_bits)
     return EmbedOutcome(
         stego=stego,
@@ -161,57 +115,52 @@ def extract_record(
     image: Image.Image,
     password: str | None,
     method: str = "auto",
-    roi_mode: str = "auto",
-    mask_raw: bytes | None = None,
 ) -> ExtractOutcome:
-    arr = _array(image)
-    masks = _mask_candidates(arr, roi_mode, mask_raw)
     methods = ["lsb", "pvd", "hybrid"] if method == "auto" else [method]
 
     last_error: str | None = None
     integrity_error: str | None = None
     encrypted_seen = False
 
-    for mask in masks:
-        for m in methods:
-            try:
-                raw = hybrid.extract_packet(image, m, mask, password)
-                pkt = packet.decode(raw)
-            except (ValueError, hybrid.CapacityError) as exc:
-                last_error = str(exc)
-                continue
+    for m in methods:
+        try:
+            raw = hybrid.extract_packet(image, m, password)
+            pkt = packet.decode(raw)
+        except (ValueError, hybrid.CapacityError) as exc:
+            last_error = str(exc)
+            continue
 
-            if pkt.header.method != m:
-                last_error = "header method tidak cocok (kemungkinan payload palsu)"
-                continue
+        if pkt.header.method != m:
+            last_error = "header method tidak cocok (kemungkinan payload palsu)"
+            continue
 
-            encrypted_seen = encrypted_seen or pkt.header.encrypted
-            if pkt.header.encrypted and not password:
-                integrity_error = "payload terenkripsi; masukkan password"
-                continue
+        encrypted_seen = encrypted_seen or pkt.header.encrypted
+        if pkt.header.encrypted and not password:
+            integrity_error = "payload terenkripsi; masukkan password"
+            continue
 
-            try:
-                plaintext = packet.open_packet(pkt, password)
-            except ValueError as exc:
-                integrity_error = str(exc)
-                continue
+        try:
+            plaintext = packet.open_packet(pkt, password)
+        except ValueError as exc:
+            integrity_error = str(exc)
+            continue
 
-            try:
-                record = packet.patient_from_json(plaintext)
-                record_error = None
-            except ValueError as exc:
-                record = {"_raw": plaintext.decode("utf-8", errors="replace")}
-                record_error = str(exc)
+        try:
+            record = packet.patient_from_json(plaintext)
+            record_error = None
+        except ValueError as exc:
+            record = {"_raw": plaintext.decode("utf-8", errors="replace")}
+            record_error = str(exc)
 
-            return ExtractOutcome(
-                ok=True,
-                record=record,
-                plaintext=plaintext,
-                method=m,
-                encrypted=pkt.header.encrypted,
-                hash_valid=True,
-                error=record_error,
-            )
+        return ExtractOutcome(
+            ok=True,
+            record=record,
+            plaintext=plaintext,
+            method=m,
+            encrypted=pkt.header.encrypted,
+            hash_valid=True,
+            error=record_error,
+        )
 
     if integrity_error:
         return ExtractOutcome(
@@ -238,36 +187,31 @@ def extract_lenient(
     image: Image.Image,
     password: str | None,
     method: str = "auto",
-    roi_mode: str = "auto",
-    mask_raw: bytes | None = None,
 ) -> LenientOutcome:
     """Decode as much as possible even when the hash no longer matches."""
-    arr = _array(image)
-    masks = _mask_candidates(arr, roi_mode, mask_raw)
     methods = ["lsb", "pvd", "hybrid"] if method == "auto" else [method]
     last_error: str | None = None
 
-    for mask in masks:
-        for m in methods:
-            try:
-                raw = hybrid.extract_packet(image, m, mask, password)
-                pkt = packet.decode(raw)
-            except (ValueError, hybrid.CapacityError) as exc:
-                last_error = str(exc)
-                continue
-            if pkt.header.method != m:
-                continue
-            try:
-                plaintext, hash_valid = packet.open_packet_lenient(pkt, password)
-            except ValueError as exc:
-                last_error = str(exc)
-                continue
-            return LenientOutcome(
-                plaintext=plaintext,
-                hash_valid=hash_valid,
-                method=m,
-                encrypted=pkt.header.encrypted,
-            )
+    for m in methods:
+        try:
+            raw = hybrid.extract_packet(image, m, password)
+            pkt = packet.decode(raw)
+        except (ValueError, hybrid.CapacityError) as exc:
+            last_error = str(exc)
+            continue
+        if pkt.header.method != m:
+            continue
+        try:
+            plaintext, hash_valid = packet.open_packet_lenient(pkt, password)
+        except ValueError as exc:
+            last_error = str(exc)
+            continue
+        return LenientOutcome(
+            plaintext=plaintext,
+            hash_valid=hash_valid,
+            method=m,
+            encrypted=pkt.header.encrypted,
+        )
 
     return LenientOutcome(
         plaintext=None,
@@ -283,10 +227,8 @@ def analyze_pair(
     stego: Image.Image,
     password: str | None,
     method: str = "auto",
-    roi_mode: str = "auto",
-    mask_raw: bytes | None = None,
 ) -> dict:
-    outcome = extract_record(stego, password, method, roi_mode, mask_raw)
+    outcome = extract_record(stego, password, method)
     used_bits = 0
     if outcome.plaintext is not None:
         used_bits = len(outcome.plaintext) * 8
@@ -296,7 +238,7 @@ def analyze_pair(
         for key, value in quality.items()
     }
     warnings: list[str] = []
-    if quality["psnr"] < 40:
+    if quality["psnr"] is not None and quality["psnr"] < 40:
         warnings.append(f"PSNR {quality['psnr']:.1f} dB < 40 dB")
     if quality["ssim"] < 0.98:
         warnings.append(f"SSIM {quality['ssim']:.4f} < 0.98")
@@ -315,15 +257,13 @@ def run_attacks(
     original_plaintext: bytes,
     password: str | None,
     method: str,
-    roi_mode: str,
-    mask_raw: bytes | None,
     attack_names: list[str],
 ) -> list[AttackOutcome]:
     results: list[AttackOutcome] = []
     for name in attack_names:
         t0 = time.perf_counter()
         attacked = attacks.apply(name, stego)
-        outcome = extract_lenient(attacked, password, method, roi_mode, mask_raw)
+        outcome = extract_lenient(attacked, password, method)
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         ber = (
             metrics.bit_error_rate(original_plaintext, outcome.plaintext)
@@ -349,21 +289,15 @@ def compare_variants(
     record: dict,
     password: str | None,
     variants: list[tuple[str, str, int]],
-    roi_mode: str = "auto",
-    mask_raw: bytes | None = None,
 ) -> list[CompareRow]:
     rows: list[CompareRow] = []
     for method, ecc, parity in variants:
         label = method if ecc == "none" else f"{method}+RS({parity})"
         try:
             t0 = time.perf_counter()
-            emb = embed_record(
-                image, record, password, method, roi_mode, mask_raw, ecc, parity
-            )
+            emb = embed_record(image, record, password, method, ecc, parity)
             t1 = time.perf_counter()
-            ext = extract_record(
-                emb.stego, password, method, roi_mode, mask_raw
-            )
+            ext = extract_record(emb.stego, password, method)
             t2 = time.perf_counter()
             rows.append(
                 CompareRow(

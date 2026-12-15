@@ -26,7 +26,7 @@ export default function App() {
           Pengamanan data rekam medis pada citra medis dengan hybrid PVD-LSB
         </p>
         <p className="mt-1 text-xs text-slate-500">
-          AES-256-GCM · SHA-256 · Reed-Solomon · ROI masking
+          AES-256-GCM · SHA-256 · Reed-Solomon
         </p>
       </header>
 

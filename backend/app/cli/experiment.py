@@ -180,8 +180,6 @@ def _max_embedding(
     ecc: str,
     parity: int,
     password: str | None,
-    roi_mode: str,
-    mask_raw: bytes | None,
 ) -> tuple[int, dict, medical.EmbedOutcome, float] | None:
     lo, hi = 0, image.width * image.height * 2
     best: tuple[int, dict, medical.EmbedOutcome, float] | None = None
@@ -191,7 +189,7 @@ def _max_embedding(
         t0 = time.perf_counter()
         try:
             out = medical.embed_record(
-                image, record, password, method, roi_mode, mask_raw, ecc, parity
+                image, record, password, method, ecc, parity
             )
         except (hybrid.CapacityError, ValueError):
             hi = mid - 1
@@ -213,8 +211,6 @@ def _run_one(
     record: dict,
     out: medical.EmbedOutcome,
     password: str | None,
-    roi_mode: str,
-    mask_raw: bytes | None,
     attack_names: list[str],
     diff_dir: Path,
 ) -> None:
@@ -222,7 +218,7 @@ def _run_one(
     base = _row(image_name, method, ecc, parity, target, len(plaintext), out)
 
     t0 = time.perf_counter()
-    ext = medical.extract_record(out.stego, password, method, roi_mode, mask_raw)
+    ext = medical.extract_record(out.stego, password, method)
     extract_ms = (time.perf_counter() - t0) * 1000.0
     rows.append(
         {
@@ -243,7 +239,7 @@ def _run_one(
 
     for name in attack_names:
         result = medical.run_attacks(
-            out.stego, plaintext, password, method, roi_mode, mask_raw, [name]
+            out.stego, plaintext, password, method, [name]
         )[0]
         rows.append(
             {
@@ -262,13 +258,6 @@ def _run_one(
 
 def run(args: argparse.Namespace) -> Path:
     password = args.password or None
-
-    if args.mask and args.roi == "manual":
-        mask_raw = Path(args.mask).read_bytes()
-    elif args.roi == "manual":
-        raise SystemExit("--roi manual membutuhkan --mask <file.png>")
-    else:
-        mask_raw = None
 
     if args.source == "synthetic":
         images = [
@@ -309,7 +298,7 @@ def run(args: argparse.Namespace) -> Path:
             for target in sizes:
                 if target == "max":
                     best = _max_embedding(
-                        image, method, ecc, parity, password, args.roi, mask_raw
+                        image, method, ecc, parity, password
                     )
                     if best is None:
                         rows.append(
@@ -325,8 +314,7 @@ def run(args: argparse.Namespace) -> Path:
                     t0 = time.perf_counter()
                     try:
                         out = medical.embed_record(
-                            image, record, password, method, args.roi, mask_raw,
-                            ecc, parity,
+                            image, record, password, method, ecc, parity
                         )
                     except (hybrid.CapacityError, ValueError) as exc:
                         rows.append(
@@ -338,7 +326,7 @@ def run(args: argparse.Namespace) -> Path:
                 out.metrics["embed_ms"] = embed_ms
                 _run_one(
                     rows, image, name, method, ecc, parity, target, record, out,
-                    password, args.roi, mask_raw, attack_names, diff_dir,
+                    password, attack_names, diff_dir,
                 )
 
     with (out_dir / "experiment.csv").open("w", newline="", encoding="utf-8") as fh:
@@ -444,7 +432,6 @@ def write_summary(
         f"- Metode: {args.methods}",
         f"- Ukuran pesan: {args.sizes}",
         f"- Serangan: {args.attacks or 'tidak ada'}",
-        f"- ROI: {args.roi}",
         f"- Password: {'ya' if args.password else 'tidak'}",
         "",
         "## Kualitas & kapasitas (tanpa serangan)",
@@ -549,7 +536,6 @@ code {{ background: #f1f5f9; padding: 2px 4px; }}
 <h1>Laporan Eksperimen MediVeil</h1>
 <p>Dibuat {html.escape(datetime.now().isoformat(timespec="seconds"))} ·
 sumber <code>{html.escape(args.source)}</code> ·
-ROI <code>{html.escape(args.roi)}</code> ·
 password {'ya' if args.password else 'tidak'} ·
 varian {html.escape(', '.join(labels))}</p>
 <h2>Kualitas &amp; kapasitas (tanpa serangan)</h2>
@@ -578,8 +564,6 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--sizes", default="100,500,1000")
     parser.add_argument("--attacks", default="jpeg90,jpeg70,resize50")
     parser.add_argument("--password", default="")
-    parser.add_argument("--roi", default="auto", choices=["auto", "manual", "none"])
-    parser.add_argument("--mask", help="mask PNG untuk --roi manual")
     parser.add_argument("--parity", type=int, default=32)
     parser.add_argument("--out", default=str(REPO_ROOT / "results"))
     args = parser.parse_args(argv)

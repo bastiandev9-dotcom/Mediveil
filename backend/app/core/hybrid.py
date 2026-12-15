@@ -1,10 +1,10 @@
 """Embedding engine: LSB, PVD, and hybrid PVD-LSB on grayscale or RGB images.
 
-All methods share the same pair ordering (PRNG seeded from the password) and
-the same ROI mask, so extraction only needs the stego image, the password,
-and the ROI mode. Color images are processed channel by channel: one
-continuous bitstream is spread across R, G, and B pairs, which distributes the
-distortion and keeps the output in color.
+All methods share the same pair ordering (PRNG seeded from the password), so
+extraction only needs the stego image, the password, and the method.
+Color images are processed channel by channel: one continuous bitstream is
+spread across R, G, and B pairs, which distributes the distortion and keeps
+the output in color.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ def _to_image(arr: np.ndarray) -> Image.Image:
 
 
 def _pairs(
-    shape: tuple[int, ...], mask: np.ndarray | None, password: str | None
+    shape: tuple[int, ...], password: str | None
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     height, width = shape[0], shape[1]
     channels = shape[2] if len(shape) == 3 else 1
@@ -47,22 +47,17 @@ def _pairs(
         empty = np.array([], dtype=np.int64)
         return empty, empty, empty
     order = prng.pair_order(width, height, prng.seed_for(password), channels)
-    ch, rows, cols = prng.pair_coords(order, pairs_per_row, height)
-    if mask is not None:
-        keep = (~mask[rows, cols]) & (~mask[rows, cols + 1])
-        ch, rows, cols = ch[keep], rows[keep], cols[keep]
-    return ch, rows, cols
+    return prng.pair_coords(order, pairs_per_row, height)
 
 
 def capacity_bits(
     image: Image.Image,
     method: str,
-    mask: np.ndarray | None = None,
     password: str | None = None,
 ) -> int:
     arr = _as_array(image)
     view = arr if arr.ndim == 3 else arr[..., None]
-    ch, rows, cols = _pairs(view.shape, mask, password)
+    ch, rows, cols = _pairs(view.shape, password)
     if method == "lsb":
         return len(rows) * 2
     table = TABLES[method]
@@ -79,13 +74,12 @@ def embed(
     image: Image.Image,
     payload: bytes,
     method: str,
-    mask: np.ndarray | None = None,
     password: str | None = None,
 ) -> Image.Image:
     arr = _as_array(image).copy()
     view = arr if arr.ndim == 3 else arr[..., None]
     stream = bitops.bytes_to_bits(payload)
-    ch, rows, cols = _pairs(view.shape, mask, password)
+    ch, rows, cols = _pairs(view.shape, password)
     idx = 0
 
     if method == "lsb":
@@ -128,11 +122,10 @@ def embed(
 def _iter_bits(
     arr: np.ndarray,
     method: str,
-    mask: np.ndarray | None,
     password: str | None,
 ) -> Iterator[int]:
     view = arr if arr.ndim == 3 else arr[..., None]
-    ch, rows, cols = _pairs(view.shape, mask, password)
+    ch, rows, cols = _pairs(view.shape, password)
     if method == "lsb":
         for k, r, c in zip(ch.tolist(), rows.tolist(), cols.tolist()):
             yield int(view[r, c, k]) & 1
@@ -160,12 +153,11 @@ def _take(stream: Iterator[int], n: int) -> np.ndarray:
 def extract_packet(
     image: Image.Image,
     method: str,
-    mask: np.ndarray | None = None,
     password: str | None = None,
 ) -> bytes:
     """Read the repeated header, then exactly the declared body."""
     arr = _as_array(image)
-    stream = _iter_bits(arr, method, mask, password)
+    stream = _iter_bits(arr, method, password)
     header_bits = _take(stream, packet.HEADER_WIRE_LEN * 8)
     header = packet.parse_header(bitops.bits_to_bytes(header_bits))
     if header.body_len > arr.size:

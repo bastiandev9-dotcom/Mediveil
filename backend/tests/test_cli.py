@@ -57,8 +57,6 @@ def test_experiment_color_smoke(tmp_path):
         sizes="20",
         attacks="",
         password="",
-        roi="none",
-        mask=None,
         parity=8,
         out=str(tmp_path / "results"),
     )
@@ -81,8 +79,6 @@ def test_experiment_smoke(tmp_path):
         sizes="20",
         attacks="jpeg90",
         password="",
-        roi="none",
-        mask=None,
         parity=8,
         out=str(tmp_path / "results"),
     )

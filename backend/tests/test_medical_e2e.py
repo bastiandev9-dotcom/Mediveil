@@ -1,6 +1,5 @@
 """End-to-end tests for the medical case."""
 
-import numpy as np
 import pytest
 from PIL import Image
 
@@ -11,10 +10,10 @@ from helpers import RECORD, color_phantom, phantom
 @pytest.mark.parametrize("method", ["lsb", "pvd", "hybrid"])
 def test_embed_extract_roundtrip(method: str):
     img = phantom()
-    out = medical.embed_record(img, RECORD, "pw", method=method, roi_mode="auto")
+    out = medical.embed_record(img, RECORD, "pw", method=method)
     assert out.stego.mode == "L"
     assert out.metrics["psnr"] > 30
-    ext = medical.extract_record(out.stego, "pw", method="auto", roi_mode="auto")
+    ext = medical.extract_record(out.stego, "pw", method="auto")
     assert ext.ok, ext.error
     assert ext.hash_valid
     assert ext.record == RECORD
@@ -24,16 +23,11 @@ def test_embed_extract_roundtrip(method: str):
 @pytest.mark.parametrize("method", ["lsb", "pvd", "hybrid"])
 def test_color_embed_extract_roundtrip(method: str):
     img = color_phantom()
-    out = medical.embed_record(img, RECORD, "pw", method=method, roi_mode="auto")
+    out = medical.embed_record(img, RECORD, "pw", method=method)
     assert out.stego.mode == "RGB"
-    ext = medical.extract_record(out.stego, "pw", method="auto", roi_mode="auto")
+    ext = medical.extract_record(out.stego, "pw", method="auto")
     assert ext.ok, ext.error
     assert ext.record == RECORD
-
-    mask = medical.resolve_mask(np.asarray(img), "auto", None)
-    before = np.asarray(img)
-    after = np.asarray(out.stego)
-    assert np.array_equal(before[mask], after[mask])
 
 
 def test_wrong_password_reports_integrity_failure():
@@ -52,7 +46,7 @@ def test_no_payload_on_clean_image():
 def test_capacity_error_when_too_small():
     small = Image.new("L", (16, 16), 128)
     with pytest.raises(hybrid.CapacityError):
-        medical.embed_record(small, RECORD, None, method="hybrid", roi_mode="none")
+        medical.embed_record(small, RECORD, None, method="hybrid")
 
 
 def test_ecc_roundtrip():
@@ -76,7 +70,7 @@ def test_robustness_jpeg_reports_ber():
     out = medical.embed_record(phantom(), RECORD, None, method="hybrid")
     plaintext = packet.patient_to_json(RECORD)
     results = medical.run_attacks(
-        out.stego, plaintext, None, "hybrid", "auto", None, ["jpeg90", "resize50"]
+        out.stego, plaintext, None, "hybrid", ["jpeg90", "resize50"]
     )
     assert len(results) == 2
     assert all(r.name for r in results)

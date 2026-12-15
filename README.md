@@ -9,7 +9,7 @@ Rumah sakit, klinik, laboratorium, dan layanan telemedicine saling bertukar citr
 - **Kerahasiaan & integritas**: citra dan data pasien melewati jaringan publik, email, atau aplikasi pesan yang bisa disadap atau dimodifikasi.
 - **Ketidaksesuaian identitas**: bila citra dipisahkan dari data identitasnya, citra bisa tertukar dengan pasien lain dan berakibat fatal pada diagnosis.
 
-MediVeil menyisipkan data rekam medis terenkripsi **ke dalam piksel citra medis itu sendiri**, hanya di area **non-ROI** (bukan area diagnostik), sehingga data menempel pada citra pemeriksaannya. Keberadaan data juga tidak terlihat mencolok seperti file terenkripsi terpisah.
+MediVeil menyisipkan data rekam medis terenkripsi **ke dalam piksel citra medis itu sendiri**, sehingga data menempel pada citra pemeriksaannya. Keberadaan data juga tidak terlihat mencolok seperti file terenkripsi terpisah.
 
 Konteks regulasi yang mendasari kasus ini: Permenkes No. 24 Tahun 2022 tentang Rekam Medis, UU No. 27 Tahun 2022 tentang Pelindungan Data Pribadi, dan UU No. 17 Tahun 2023 tentang Kesehatan.
 
@@ -22,7 +22,6 @@ Konteks regulasi yang mendasari kasus ini: Permenkes No. 24 Tahun 2022 tentang R
 | **Sisipkan** | Data rekam medis (nama, no. RM, usia, jenis kelamin, diagnosis, hasil lab, catatan) ke citra medis grayscale atau berwarna. Output mengikuti mode input dan selalu PNG lossless. |
 | **Ekstrak** | Pulihkan data, dengan verifikasi hash dan peringatan bila password salah atau data dimanipulasi. |
 | **Metode** | LSB murni, PVD murni, Hybrid PVD-LSB adaptif, masing-masing bisa ditambah Reed-Solomon. |
-| **ROI masking** | Otomatis (Otsu per blok 8x8) atau manual (upload mask PNG). Area ROI tidak diubah. |
 | **Analisis** | PSNR, MSE, SSIM, kapasitas (bit/bpp), diff heatmap, status integritas. |
 | **Ketahanan** | JPEG (q90/70/50), Gaussian noise, salt & pepper, resize, crop; laporan header, hash, dan BER. |
 | **Perbandingan** | Bandingkan LSB, PVD, Hybrid, dan Hybrid+RS pada satu citra: kapasitas, PSNR, SSIM, waktu. |
@@ -34,7 +33,7 @@ Konteks regulasi yang mendasari kasus ini: Permenkes No. 24 Tahun 2022 tentang R
 
 1. Data pasien diubah menjadi JSON, dihitung SHA-256-nya, lalu dienkripsi **AES-256-GCM** dengan kunci turunan **PBKDF2-HMAC-SHA256** (200.000 iterasi).
 2. Paket dibentuk: header berulang + salt + nonce + hash + payload. Bila dipilih, seluruh body diberi **Reed-Solomon**.
-3. Mode citra dipertahankan: grayscale tetap grayscale, RGB tetap RGB (alpha dibuang). ROI mask menentukan piksel yang tidak boleh diubah.
+3. Mode citra dipertahankan: grayscale tetap grayscale, RGB tetap RGB (alpha dibuang).
 4. Pasangan piksel horizontal diacak deterministik dari password, lalu payload disisipkan dengan **LSB**, **PVD**, atau **Hybrid PVD-LSB**.
 5. Ekstraksi membalik urutan: baca header, ambil body sesuai panjang yang dideklarasikan, koreksi ECC, dekripsi, lalu cocokkan SHA-256.
 
@@ -88,15 +87,7 @@ Karena jumlah bit ditentukan dari `d'` hasil stego, tidak ada "mode map" yang ha
 
 ### Citra berwarna
 
-Citra RGB diproses per kanal: satu aliran bit kontinu disebar ke pasangan piksel R, G, dan B dalam urutan acak deterministik. Tidak ada konversi ruang warna, sehingga nilai kanal yang disisipkan tersimpan apa adanya di PNG dan ekstraksi bersifat exact. Kapasitas sekitar tiga kali grayscale, dan distorsi tersebar antar kanal sehingga pergeseran warna lebih kecil. Mask ROI 2D berlaku untuk semua kanal. Input RGBA dikonversi ke RGB (alpha dibuang).
-
-### ROI masking
-
-- `auto`: citra dibagi blok 8x8, rata-rata blok di-threshold dengan Otsu, blok gelap dianggap ROI. Saat ekstraksi dicoba beberapa threshold di sekitar nilai Otsu karena histogram stego bisa bergeser sedikit.
-- `manual`: mask PNG hitam/putih (putih = ROI), harus berukuran sama dengan citra.
-- `none`: seluruh citra dipakai (untuk eksperimen pembanding).
-
-Ini adalah heuristik, bukan segmentasi anatomi. Untuk evaluasi klinis, gunakan mask manual.
+Citra RGB diproses per kanal: satu aliran bit kontinu disebar ke pasangan piksel R, G, dan B dalam urutan acak deterministik. Tidak ada konversi ruang warna, sehingga nilai kanal yang disisipkan tersimpan apa adanya di PNG dan ekstraksi bersifat exact. Kapasitas sekitar tiga kali grayscale, dan distorsi tersebar antar kanal sehingga pergeseran warna lebih kecil. Input RGBA dikonversi ke RGB (alpha dibuang).
 
 ### ECC
 
@@ -124,7 +115,6 @@ backend/
       ecc.py                # Reed-Solomon (+ fallback GF(256))
       prng.py               # urutan pasangan piksel
       lsb.py  pvd.py  hybrid.py
-      roi.py                # Otsu, mask manual, overlay
       metrics.py            # PSNR, MSE, SSIM, BER, bpp
       attacks.py            # simulasi serangan
       medical.py            # orkestrasi kasus medis
@@ -181,7 +171,6 @@ Semua endpoint medis menerima `multipart/form-data`.
 | Endpoint | Fungsi |
 | --- | --- |
 | `GET /api/health` | status server |
-| `POST /api/medical/capacity` | kapasitas dan overlay ROI untuk sebuah citra |
 | `POST /api/medical/embed` | sisipkan data rekam medis, hasilkan PNG stego |
 | `POST /api/medical/extract` | ekstrak dan verifikasi data |
 | `POST /api/medical/analyze` | metrik kualitas + diff heatmap + status ekstraksi |
@@ -227,11 +216,11 @@ npm run experiment -- --images 10 --sizes 100,500,1000,max `
 
 # DermaMNIST berwarna
 npm run experiment -- --dataset dermamnist_128 --images 10 `
-  --sizes 100,500 --methods lsb,pvd,hybrid,hybrid-ecc --roi auto
+  --sizes 100,500 --methods lsb,pvd,hybrid,hybrid-ecc
 
 # Cepat tanpa dataset
-npm run experiment -- --source synthetic --images 2 --sizes 100,500 --roi none
-npm run experiment -- --source synthetic-color --images 2 --sizes 100,500 --roi none
+npm run experiment -- --source synthetic --images 2 --sizes 100,500
+npm run experiment -- --source synthetic-color --images 2 --sizes 100,500
 ```
 
 Output di `results/<timestamp>/`:
@@ -249,12 +238,12 @@ MedMNIST 28x28 terlalu kecil untuk paket rekam medis (overhead header + hash saj
 npm run test
 ```
 
-Mencakup crypto, packet, ECC, PVD/LSB, hybrid, ROI, metrik, serangan, API, end-to-end kasus medis, loader dataset, dan smoke test runner eksperimen.
+Mencakup crypto, packet, ECC, PVD/LSB, hybrid, metrik, serangan, API, end-to-end kasus medis, loader dataset, dan smoke test runner eksperimen.
 
 ## Batasan
 
 - LSB/PVD rapuh terhadap kompresi lossy dan resize; hasil serangan dilaporkan apa adanya. Reed-Solomon hanya membantu sampai batas koreksinya.
-- Auto-ROI adalah heuristik Otsu, bukan segmentasi organ. Mask manual lebih tepat untuk evaluasi.
+- ROI masking tidak termasuk versi ini; seluruh area citra dapat terpakai.
 - Belum mendukung DICOM; input PNG/BMP/TIFF/JPEG, output PNG.
 - Citra berwarna: alpha dibuang, `bpp` dihitung per piksel (bisa >1), dan mode citra harus sama saat ekstraksi (jangan simpan ulang grayscale sebagai RGB).
 - Header tidak diautentikasi secara kriptografis (hanya CRC-8).

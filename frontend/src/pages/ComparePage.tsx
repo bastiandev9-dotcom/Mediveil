@@ -11,7 +11,6 @@ import {
   errorMessage,
   isAbortError,
   PatientRecord,
-  RoiMode,
 } from "../api";
 
 const input =
@@ -34,10 +33,8 @@ const VARIANT_LABELS: { key: keyof VariantFlags; label: string }[] = [
 
 export default function ComparePage() {
   const [file, setFile] = useState<File | null>(null);
-  const [mask, setMask] = useState<File | null>(null);
   const [record, setRecord] = useState<PatientRecord>(EMPTY_RECORD);
   const [password, setPassword] = useState("");
-  const [roiMode, setRoiMode] = useState<RoiMode>("auto");
   const [flags, setFlags] = useState<VariantFlags>({
     lsb: true,
     pvd: true,
@@ -90,8 +87,6 @@ export default function ComparePage() {
           password,
           methods,
           parities,
-          roiMode,
-          mask,
           controller.signal,
         ),
       );
@@ -105,38 +100,17 @@ export default function ComparePage() {
 
   return (
     <form onSubmit={submit} className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Dropzone
-          label="Citra medis (carrier)"
-          accept={IMAGE_ACCEPT}
-          file={file}
-          onFile={setFile}
-          disabled={busy}
-        />
-        <Dropzone
-          label="Mask ROI (opsional)"
-          accept="image/png,image/bmp,image/tiff"
-          file={mask}
-          onFile={setMask}
-          disabled={busy}
-        />
-      </div>
+      <Dropzone
+        label="Citra medis (carrier)"
+        accept={IMAGE_ACCEPT}
+        file={file}
+        onFile={setFile}
+        disabled={busy}
+      />
 
       <PatientForm value={record} onChange={setRecord} />
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <label className="space-y-1">
-          <span className="text-xs text-slate-400">ROI</span>
-          <select
-            className={input}
-            value={roiMode}
-            onChange={(e) => setRoiMode(e.target.value as RoiMode)}
-          >
-            <option value="auto">Auto (Otsu)</option>
-            <option value="manual">Manual (mask)</option>
-            <option value="none">Tanpa ROI</option>
-          </select>
-        </label>
+      <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1">
           <span className="text-xs text-slate-400">Password</span>
           <input

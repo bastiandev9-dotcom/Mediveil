@@ -12,14 +12,6 @@ export interface PatientRecord {
   notes: string;
 }
 
-export interface CapacityResult {
-  capacity_bits: number;
-  pixels: number;
-  roi_ratio: number;
-  mask_png_b64: string;
-  overlay_png_b64: string;
-}
-
 export interface EmbedResult {
   method: string;
   ecc: string;
@@ -82,7 +74,6 @@ export interface CompareRow {
 }
 
 export type Method = "lsb" | "pvd" | "hybrid";
-export type RoiMode = "auto" | "manual" | "none";
 export type Ecc = "none" | "rs";
 
 export const METHODS: { id: Method; label: string }[] = [
@@ -125,39 +116,13 @@ export function downloadUrl(path: string): string {
   return path.startsWith("/api") ? path : `/api${path}`;
 }
 
-function attach(form: FormData, key: string, file: File | null) {
-  if (file) form.append(key, file);
-}
-
-export async function capacity(
-  file: File,
-  method: Method,
-  roiMode: RoiMode,
-  password: string,
-  mask: File | null,
-  signal?: AbortSignal,
-): Promise<CapacityResult> {
-  const form = new FormData();
-  form.append("file", file);
-  form.append("method", method);
-  form.append("roi_mode", roiMode);
-  form.append("password", password);
-  attach(form, "mask", mask);
-  const { data } = await api.post<CapacityResult>("/medical/capacity", form, {
-    signal,
-  });
-  return data;
-}
-
 export async function embed(
   file: File,
   patient: PatientRecord,
   password: string,
   method: Method,
-  roiMode: RoiMode,
   ecc: Ecc,
   parity: number,
-  mask: File | null,
   signal?: AbortSignal,
 ): Promise<EmbedResult> {
   const form = new FormData();
@@ -165,10 +130,8 @@ export async function embed(
   form.append("patient_json", JSON.stringify(patient));
   form.append("password", password);
   form.append("method", method);
-  form.append("roi_mode", roiMode);
   form.append("ecc", ecc);
   form.append("parity", String(parity));
-  attach(form, "mask", mask);
   const { data } = await api.post<EmbedResult>("/medical/embed", form, {
     signal,
   });
@@ -179,16 +142,12 @@ export async function extract(
   file: File,
   password: string,
   method: Method | "auto",
-  roiMode: RoiMode,
-  mask: File | null,
   signal?: AbortSignal,
 ): Promise<ExtractResult> {
   const form = new FormData();
   form.append("file", file);
   form.append("password", password);
   form.append("method", method);
-  form.append("roi_mode", roiMode);
-  attach(form, "mask", mask);
   const { data } = await api.post<ExtractResult>("/medical/extract", form, {
     signal,
   });
@@ -200,8 +159,6 @@ export async function analyze(
   stego: File,
   password: string,
   method: Method | "auto",
-  roiMode: RoiMode,
-  mask: File | null,
   signal?: AbortSignal,
 ): Promise<AnalyzeResult> {
   const form = new FormData();
@@ -209,8 +166,6 @@ export async function analyze(
   form.append("stego", stego);
   form.append("password", password);
   form.append("method", method);
-  form.append("roi_mode", roiMode);
-  attach(form, "mask", mask);
   const { data } = await api.post<AnalyzeResult>("/medical/analyze", form, {
     signal,
   });
@@ -221,18 +176,14 @@ export async function robustness(
   file: File,
   password: string,
   method: Method,
-  roiMode: RoiMode,
   attacks: string[],
-  mask: File | null,
   signal?: AbortSignal,
 ): Promise<RobustnessResult> {
   const form = new FormData();
   form.append("file", file);
   form.append("password", password);
   form.append("method", method);
-  form.append("roi_mode", roiMode);
   form.append("attacks", attacks.join(","));
-  attach(form, "mask", mask);
   const { data } = await api.post<RobustnessResult>("/medical/robustness", form, {
     signal,
   });
@@ -245,8 +196,6 @@ export async function compare(
   password: string,
   methods: string[],
   parities: number[],
-  roiMode: RoiMode,
-  mask: File | null,
   signal?: AbortSignal,
 ): Promise<CompareRow[]> {
   const form = new FormData();
@@ -255,8 +204,6 @@ export async function compare(
   form.append("password", password);
   form.append("methods", methods.join(","));
   form.append("parities", parities.join(","));
-  form.append("roi_mode", roiMode);
-  attach(form, "mask", mask);
   const { data } = await api.post<{ rows: CompareRow[] }>(
     "/medical/compare",
     form,

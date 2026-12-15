@@ -23,7 +23,6 @@ def _embed(password: str = "pw", method: str = "hybrid", **extra) -> dict:
         "patient_json": json.dumps(RECORD),
         "password": password,
         "method": method,
-        "roi_mode": "auto",
     }
     data.update(extra)
     response = client.post(
@@ -39,32 +38,6 @@ def test_health():
     assert response.json() == {"status": "ok"}
 
 
-def test_capacity_returns_mask_and_overlay():
-    response = client.post(
-        "/api/medical/capacity",
-        files=_files(png_bytes(phantom())),
-        data={"method": "hybrid", "roi_mode": "auto"},
-    )
-    assert response.status_code == 200
-    body = response.json()
-    assert body["capacity_bits"] > 0
-    assert 0 <= body["roi_ratio"] <= 1
-    assert body["mask_png_b64"]
-    assert body["overlay_png_b64"]
-
-
-def test_color_capacity():
-    response = client.post(
-        "/api/medical/capacity",
-        files=_files(png_bytes(color_phantom())),
-        data={"method": "hybrid", "roi_mode": "auto"},
-    )
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["capacity_bits"] > 0
-    assert body["overlay_png_b64"]
-
-
 def test_embed_download_extract():
     body = _embed()
     assert body["metrics"]["psnr"] > 30
@@ -77,7 +50,7 @@ def test_embed_download_extract():
     response = client.post(
         "/api/medical/extract",
         files=_files(download.content, "stego.png"),
-        data={"password": "pw", "method": "auto", "roi_mode": "auto"},
+        data={"password": "pw", "method": "auto"},
     )
     assert response.status_code == 200
     result = response.json()
@@ -94,7 +67,6 @@ def test_color_embed_download_extract():
             "patient_json": json.dumps(RECORD),
             "password": "pw",
             "method": "hybrid",
-            "roi_mode": "auto",
         },
     )
     assert response.status_code == 200, response.text
@@ -105,7 +77,7 @@ def test_color_embed_download_extract():
     extract = client.post(
         "/api/medical/extract",
         files=_files(download.content, "stego.png"),
-        data={"password": "pw", "method": "auto", "roi_mode": "auto"},
+        data={"password": "pw", "method": "auto"},
     )
     assert extract.status_code == 200
     result = extract.json()
@@ -188,8 +160,8 @@ def test_invalid_patient_json():
 
 def test_unsupported_file_type():
     response = client.post(
-        "/api/medical/capacity",
+        "/api/medical/embed",
         files=_files(b"bukan gambar", "catatan.txt", "text/plain"),
-        data={"method": "hybrid"},
+        data={"patient_json": json.dumps(RECORD), "method": "hybrid"},
     )
     assert response.status_code == 415
