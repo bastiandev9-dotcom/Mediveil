@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import Dropzone from "../Dropzone";
 import Badge from "../components/Badge";
 import CancelButton from "../components/CancelButton";
+import PasswordInput from "../components/PasswordInput";
 import { useSessionState } from "../hooks/useSessionState";
 import {
   errorMessage,
@@ -65,8 +66,7 @@ export default function ExtractPage() {
         disabled={busy}
       />
 
-      <input
-        type="password"
+      <PasswordInput
         className={input}
         value={password}
         onChange={(e) => setPassword(e.target.value)}

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import Dropzone from "../Dropzone";
 import Badge from "../components/Badge";
 import CancelButton from "../components/CancelButton";
+import PasswordInput from "../components/PasswordInput";
 import PatientForm from "../components/PatientForm";
 import { useSessionState } from "../hooks/useSessionState";
 import {
@@ -68,8 +69,7 @@ export default function EmbedPage() {
 
       <PatientForm value={record} onChange={setRecord} />
 
-      <input
-        type="password"
+      <PasswordInput
         className={input}
         value={password}
         onChange={(e) => setPassword(e.target.value)}
