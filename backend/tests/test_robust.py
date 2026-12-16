@@ -14,22 +14,23 @@ PAYLOAD = json.dumps(RECORD).encode()
 
 def test_roundtrip_grayscale():
     img = phantom()
-    stego, capacity, used = robust.embed(img, PAYLOAD, "pw")
+    stego, capacity, used, copies = robust.embed(img, PAYLOAD, "pw")
     assert used <= capacity
+    assert copies >= 1
     assert stego.mode == "L"
     assert robust.extract(stego, "pw") == PAYLOAD
 
 
 def test_roundtrip_color():
     img = color_phantom()
-    stego, _, _ = robust.embed(img, PAYLOAD, "pw")
+    stego, _, _, _ = robust.embed(img, PAYLOAD, "pw")
     assert stego.mode == "RGB"
     assert robust.extract(stego, "pw") == PAYLOAD
 
 
 def test_survives_jpeg50():
     img = phantom()
-    stego, _, _ = robust.embed(img, PAYLOAD, "pw")
+    stego, _, _, _ = robust.embed(img, PAYLOAD, "pw")
     buf = io.BytesIO()
     stego.save(buf, format="JPEG", quality=50)
     buf.seek(0)

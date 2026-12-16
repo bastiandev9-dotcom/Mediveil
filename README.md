@@ -1,6 +1,6 @@
 # MediVeil
 
-**Menyembunyikan pesan terenkripsi di dalam citra medis dengan steganografi LSB, lengkap dengan uji ketahanan.**
+**Menyembunyikan pesan terenkripsi di dalam citra medis dengan differential DCT-QIM dan Reed-Solomon, lengkap dengan uji ketahanan.**
 
 ## Studi Kasus
 
@@ -17,7 +17,7 @@ MediVeil menyisipkan pesan ke dalam piksel citra medis itu sendiri. Pesan dienkr
 
 | Modul | Kemampuan |
 | --- | --- |
-| **Sisipkan** | Data rekam medis (nama, no. RM, usia, jenis kelamin, diagnosis, hasil lab, catatan) ke citra medis grayscale atau berwarna dengan LSB. Output PNG lossless, mode mengikuti input. |
+| **Sisipkan** | Data rekam medis (nama, no. RM, usia, jenis kelamin, diagnosis, hasil lab, catatan) ke citra medis grayscale atau berwarna dengan DCT-QIM robust. Output PNG lossless, mode mengikuti input. |
 | **Ekstrak** | Pulihkan data rekam medis dan verifikasi SHA-256. |
 | **Keamanan** | AES-256-GCM + PBKDF2-HMAC-SHA256 (200.000 iterasi) bila password diisi. |
 | **Ketahanan** | Bandingkan citra stego asli dengan hasil kompresi manual: status ekstraksi, hash, BER, PSNR/MSE, dan diff heatmap. |
@@ -29,9 +29,10 @@ MediVeil menyisipkan pesan ke dalam piksel citra medis itu sendiri. Pesan dienkr
 
 1. Data rekam medis (JSON) diubah ke UTF-8, dihitung SHA-256-nya, lalu dienkripsi **AES-256-GCM** dengan kunci turunan **PBKDF2-HMAC-SHA256** (200.000 iterasi) bila password diisi.
 2. Paket dibentuk: header berulang + salt + nonce + hash + payload.
-3. Pasangan piksel horizontal diacak deterministik dari password, lalu 2 bit payload disisipkan per pasangan dengan **LSB** (1 bit di tiap piksel).
-4. Citra RGB diproses per kanal dengan satu aliran bit kontinu.
-5. Ekstraksi membalik urutan: baca header, ambil body, dekripsi, lalu cocokkan SHA-256.
+3. Body paket diberi **Reed-Solomon**, lalu bit-nya diinterleave.
+4. Pasangan blok 8x8 diurutkan dari pusat keluar; tiap pasangan membawa bit lewat **selisih koefisien DCT** (DC, (0,1), (1,0)) dengan **QIM**.
+5. Paket yang sama direplikasi di beberapa **cincin konsentris**; ekstraksi mencoba tiap cincin.
+6. Ekstraksi membalik urutan: baca header, ambil body, deinterleave, koreksi ECC, dekripsi, lalu cocokkan SHA-256.
 
 ### Format paket
 
@@ -48,9 +49,15 @@ Header diulang 3 kali per bit dan dipilih dengan majority vote, sehingga beberap
 | SHA-256 | 32 | hash dari plaintext asli |
 | Sealed payload | variabel | ciphertext + tag GCM (atau plaintext) |
 
-### LSB
+### Differential DCT-QIM
 
-LSB mengganti bit paling kanan setiap piksel. Perubahan maksimum 1 tingkat keabuan, sehingga hampir tidak terlihat. Kapasitas besar, tetapi rapuh terhadap kompresi lossy, resize, dan noise.
+Citra dibagi menjadi blok 8x8. Untuk setiap pasangan blok bertetangga, satu bit disisipkan ke **selisih koefisien DCT** (DC, (0,1), dan (1,0)) menggunakan Quantization Index Modulation. Karena yang dimodifikasi adalah selisih, metode ini jauh lebih tahan terhadap blur, perubahan kecerahan, noise, dan kompresi dibanding LSB.
+
+Urutan pasangan blok diacak deterministik dari password, lalu dibagi menjadi cincin konsentris. Setiap cincin memuat salinan paket yang sama: crop tepi menghancurkan cincin luar, tetapi cincin dalam tetap utuh.
+
+### Reed-Solomon
+
+Body paket dilindungi Reed-Solomon (parity 192) lalu diinterleave. ECC mengoreksi byte yang rusak akibat noise/kompresi; interleaving menyebar burst error. Header memakai repetition 3x + CRC-8 agar bisa dibaca sebelum panjang body diketahui.
 
 ### Uji ketahanan
 
@@ -66,7 +73,7 @@ Aplikasi membandingkan keduanya dan melaporkan:
 - **Perbedaan citra**: ukuran sama, PSNR, MSE, persentase piksel berubah, dan diff heatmap.
 - **Verdict**: `utuh`, `pesan_sama`, `berbeda`, `tidak_terverifikasi`, `gagal_ekstraksi`, atau `original_invalid`.
 
-LSB memang rapuh. Header gagal atau hash tidak cocok setelah kompresi adalah hasil yang wajar, bukan bug.
+Hasil pada citra uji 1917x1078 (record penuh, PSNR sekitar 43 dB): JPEG q90-q50, Gaussian sigma 5, salt-pepper 1% (dengan median filter), resize 80-70%, dan crop 5-20% berhasil utuh. Gaussian sigma 10 dan resize 50% masih gagal.
 
 ## Struktur Proyek
 
@@ -80,9 +87,13 @@ backend/
       bits.py               # konversi bit/byte
       crypto.py             # AES-256-GCM, PBKDF2, SHA-256, seed PRNG
       packet.py             # format paket + verifikasi
-      prng.py               # urutan pasangan piksel
+      prng.py               # urutan pasangan blok
       lsb.py                # primitif LSB per pasangan
-      stego.py              # engine embed/extract LSB
+      stego.py              # engine LSB (baseline)
+      dct.py  qim.py        # DCT 8x8 dan Quantization Index Modulation
+      interleave.py         # interleaving bit
+      ecc.py                # Reed-Solomon
+      robust.py             # pipeline differential DCT-QIM
       metrics.py            # BER, MSE, PSNR, diff heatmap
       medical.py            # orkestrasi kasus medis
     routes/
@@ -160,13 +171,14 @@ Form interaktif tersedia di <http://127.0.0.1:8000/docs>.
 npm run test
 ```
 
-Mencakup crypto, packet, engine LSB (grayscale & warna), metrik BER/PSNR/MSE, perbandingan ketahanan, API, dan end-to-end kasus medis.
+Mencakup crypto, packet, engine LSB, differential DCT-QIM, Reed-Solomon, metrik BER/PSNR/MSE, perbandingan ketahanan, API, dan end-to-end kasus medis.
 
 ## Batasan
 
-- LSB rapuh terhadap kompresi lossy dan resize; tidak ada ECC pada versi ini.
-- Satu metode saja (LSB), tanpa perbandingan metode.
-- Tidak ada ROI masking; seluruh area citra dapat terpakai.
+- DCT-QIM tahan terhadap JPEG dan noise ringan, tetapi Gaussian berat (sigma 10) dan resize 50% masih bisa merusak payload.
+- Metode utama differential DCT-QIM; engine LSB tetap ada sebagai baseline.
+- ROI masking tidak termasuk versi ini; seluruh area citra dapat terpakai.
+- Record penuh membutuhkan citra besar (sekitar 1024x1024 ke atas); 1917x1078 sudah diuji.
 - Belum mendukung DICOM; input PNG/BMP/TIFF/JPEG, output PNG.
 - Header hanya dilindungi CRC-8, bukan tanda tangan kriptografis.
 - Steganalisis (deteksi keberadaan payload) tidak dibahas.

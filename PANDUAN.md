@@ -44,7 +44,7 @@ Buka:
 
 ## 4. Alur Sisipkan
 
-1. Pilih **Citra medis (carrier)** berformat PNG/BMP/TIFF/JPEG. Grayscale (X-ray/CT/MRI) atau berwarna (mis. citra kulit). Ukuran 128x128 atau lebih besar disarankan.
+1. Pilih **Citra medis (carrier)** berformat PNG/BMP/TIFF/JPEG. Grayscale (X-ray/CT/MRI) atau berwarna (mis. citra kulit). Untuk record penuh, gunakan 1024x1024 atau lebih besar; 1917x1078 sudah diuji.
 2. Isi form data pasien fiktif: **nama pasien, no. rekam medis, usia, jenis kelamin, diagnosis, hasil laboratorium, catatan**.
 3. Isi **Password** bila ingin enkripsi AES-256-GCM. Password juga menentukan urutan pasangan piksel.
 4. Klik **Sisipkan Data Rekam Medis**.
@@ -78,7 +78,7 @@ Jika hash tidak cocok: password salah, data rusak, atau citra dimodifikasi/dikom
    - **Citra termodifikasi**: ekstraksi, SHA-256, dan BER bila pesan masih bisa dipulihkan.
    - **Perbedaan citra**: PSNR, MSE, persentase piksel berubah, dan diff heatmap.
 
-LSB memang rapuh terhadap kompresi lossy; hash gagal atau header tidak terbaca adalah hasil yang wajar.
+DCT-QIM tahan terhadap JPEG dan noise ringan; resize berat atau noise besar masih bisa merusak payload. Hash gagal atau header tidak terbaca adalah hasil yang mungkin terjadi.
 
 ## 7. Troubleshooting
 
@@ -92,8 +92,8 @@ LSB memang rapuh terhadap kompresi lossy; hash gagal atau header tidak terbaca a
 
 ## 8. Batasan dan Etika
 
-- Hanya LSB; tidak ada ECC, ROI masking, atau perbandingan metode.
-- LSB rapuh terhadap JPEG, resize, dan noise.
+- Metode utama differential DCT-QIM dengan Reed-Solomon; tidak ada ROI masking atau perbandingan metode.
+- Gaussian berat (sigma 10) dan resize 50% masih bisa gagal.
 - Belum mendukung DICOM; input PNG/BMP/TIFF/JPEG, output PNG.
 - Gunakan data pasien fiktif.
 - Jangan menyimpan password di citra atau log.

@@ -53,13 +53,15 @@ def embed_message(
     password: str | None,
 ) -> EmbedOutcome:
     plaintext = message.encode("utf-8")
-    stego_image, capacity, used_bits = robust.embed(image, plaintext, password)
+    stego_image, capacity, used_bits, copies = robust.embed(
+        image, plaintext, password
+    )
     return EmbedOutcome(
         stego=stego_image,
         encrypted=bool(password),
         capacity_bits=capacity,
         used_bits=used_bits,
-        copies=robust.DEFAULT_COPIES,
+        copies=copies,
     )
 
 
