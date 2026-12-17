@@ -22,7 +22,7 @@ def test_embed_extract_roundtrip():
     assert out.encrypted
     ext = medical.extract_message(out.stego, "pw")
     assert ext.ok, ext.error
-    assert ext.hash_valid
+    assert ext.hash_ok
     assert ext.message == MESSAGE
 
 
@@ -38,7 +38,7 @@ def test_wrong_password_fails():
     out = medical.embed_message(phantom(), MESSAGE, "benar")
     ext = medical.extract_message(out.stego, "salah")
     assert not ext.ok
-    assert not ext.hash_valid
+    assert not ext.hash_ok
 
 
 def test_no_payload_on_clean_image():
@@ -48,7 +48,7 @@ def test_no_payload_on_clean_image():
 
 
 def test_capacity_error_when_too_small():
-    with pytest.raises(robust.CapacityError):
+    with pytest.raises(medical.CapacityError):
         medical.embed_message(Image.new("L", (8, 8), 128), MESSAGE, None)
 
 

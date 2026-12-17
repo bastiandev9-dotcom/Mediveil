@@ -3,6 +3,7 @@ uvicorn[standard]==0.34.0
 python-multipart==0.0.20
 numpy==2.2.1
 pillow==11.1.0
+scikit-image==0.25.0
 cryptography==44.0.0
 reedsolo==1.7.0
 pydantic==2.10.5

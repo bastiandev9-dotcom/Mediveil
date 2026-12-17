@@ -1,4 +1,4 @@
-"""Payload and image-difference metrics."""
+"""Payload and image-quality metrics."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import io
 
 import numpy as np
 from PIL import Image
+from skimage.metrics import structural_similarity as ssim
 
 
 def bit_error_rate(expected: bytes, got: bytes) -> float:
@@ -20,15 +21,15 @@ def bit_error_rate(expected: bytes, got: bytes) -> float:
 
 
 def _aligned(
-    original: Image.Image, modified: Image.Image
+    original: Image.Image, stego: Image.Image
 ) -> tuple[np.ndarray, np.ndarray]:
-    if original.mode == "RGB" or modified.mode == "RGB":
-        original, modified = original.convert("RGB"), modified.convert("RGB")
+    if original.mode == "RGB" or stego.mode == "RGB":
+        original, stego = original.convert("RGB"), stego.convert("RGB")
     else:
-        original, modified = original.convert("L"), modified.convert("L")
+        original, stego = original.convert("L"), stego.convert("L")
     return (
         np.asarray(original, dtype=np.float64),
-        np.asarray(modified, dtype=np.float64),
+        np.asarray(stego, dtype=np.float64),
     )
 
 
@@ -36,17 +37,32 @@ def mse(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.mean((a - b) ** 2))
 
 
-def psnr(a: np.ndarray, b: np.ndarray) -> float:
+def psnr(a: np.ndarray, b: np.ndarray) -> float | None:
     err = mse(a, b)
     if err == 0:
-        return float("inf")
+        return None
     return float(10.0 * np.log10((255.0**2) / err))
+
+
+def ssim_index(a: np.ndarray, b: np.ndarray) -> float:
+    if a.ndim == 3:
+        return float(ssim(a, b, data_range=255.0, channel_axis=2))
+    return float(ssim(a, b, data_range=255.0))
+
+
+def image_metrics(original: Image.Image, stego: Image.Image) -> dict:
+    a, b = _aligned(original, stego)
+    return {
+        "psnr": psnr(a, b),
+        "mse": mse(a, b),
+        "ssim": ssim_index(a, b),
+    }
 
 
 def image_difference(
     original: Image.Image, modified: Image.Image
 ) -> tuple[dict, bytes | None]:
-    """Return (metrics, diff_png_bytes). ``psnr`` is None for identical images."""
+    """Return (metrics, diff_png_bytes) for the robustness comparison."""
     if original.size != modified.size:
         return (
             {
@@ -72,7 +88,7 @@ def image_difference(
     return (
         {
             "same_size": True,
-            "psnr": None if err == 0 else psnr(a, b),
+            "psnr": psnr(a, b),
             "mse": err,
             "changed_ratio": changed_ratio,
         },

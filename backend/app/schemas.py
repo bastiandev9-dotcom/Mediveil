@@ -16,6 +16,7 @@ class PatientRecord(BaseModel):
 
 
 class EmbedResponse(BaseModel):
+    method: str
     encrypted: bool
     capacity_bits: int
     used_bits: int
@@ -26,10 +27,12 @@ class EmbedResponse(BaseModel):
 
 class ExtractResponse(BaseModel):
     ok: bool
+    method: str
     encrypted: bool
     hash_valid: bool
     message: str | None = None
     record: dict | None = None
+    image_mode: str | None = None
     error: str | None = None
 
 
@@ -55,3 +58,32 @@ class RobustnessResponse(BaseModel):
     modified: SideResult
     image: ImageDiffModel
     verdict: str
+
+
+class PreviewResponse(BaseModel):
+    method: str
+    capacity_bits: int
+    pixels: int
+    roi_ratio: float
+    mask_png_b64: str
+    overlay_png_b64: str
+
+
+class CompareRowModel(BaseModel):
+    method: str
+    capacity_bits: int
+    used_bits: int
+    bpp: float
+    psnr: float | None = None
+    mse: float
+    ssim: float
+    extract_ok: bool
+    hash_valid: bool
+    ber: float | None = None
+    embed_ms: float
+    extract_ms: float
+    error: str | None = None
+
+
+class CompareResponse(BaseModel):
+    rows: list[CompareRowModel]

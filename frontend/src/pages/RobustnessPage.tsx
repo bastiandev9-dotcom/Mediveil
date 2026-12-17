@@ -3,12 +3,16 @@ import Dropzone from "../Dropzone";
 import Badge from "../components/Badge";
 import CancelButton from "../components/CancelButton";
 import PasswordInput from "../components/PasswordInput";
+import RoiControls from "../components/RoiControls";
 import { useSessionState } from "../hooks/useSessionState";
 import {
   errorMessage,
   isAbortError,
+  Method,
+  METHODS,
   robustness,
   RobustnessResult,
+  RoiMode,
   SideResult,
 } from "../api";
 
@@ -77,7 +81,10 @@ function SideCard({ title, side }: { title: string; side: SideResult }) {
 export default function RobustnessPage() {
   const [file, setFile] = useState<File | null>(null);
   const [modified, setModified] = useState<File | null>(null);
+  const [mask, setMask] = useState<File | null>(null);
   const [password, setPassword] = useState("");
+  const [method, setMethod] = useState<Method | "auto">("auto");
+  const [roiMode, setRoiMode] = useState<RoiMode>("auto");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useSessionState<RobustnessResult | null>(
     "mediveil.robustness.result",
@@ -99,7 +106,15 @@ export default function RobustnessPage() {
     setError("");
     try {
       setResult(
-        await robustness(file, modified, password, controller.signal),
+        await robustness(
+          file,
+          modified,
+          password,
+          method,
+          roiMode,
+          mask,
+          controller.signal,
+        ),
       );
     } catch (err: any) {
       if (!isAbortError(err)) setError(errorMessage(err));
@@ -131,11 +146,38 @@ export default function RobustnessPage() {
         />
       </div>
 
-      <PasswordInput
-        className={input}
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        placeholder="Password (jika ada)"
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="space-y-1">
+          <span className="text-xs text-slate-400">Metode</span>
+          <select
+            className={input}
+            value={method}
+            onChange={(e) => setMethod(e.target.value as Method | "auto")}
+          >
+            <option value="auto">Auto (coba semua)</option>
+            {METHODS.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-1">
+          <span className="text-xs text-slate-400">Password</span>
+          <PasswordInput
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Password (jika ada)"
+          />
+        </label>
+      </div>
+
+      <RoiControls
+        roiMode={roiMode}
+        onRoiMode={setRoiMode}
+        mask={mask}
+        onMask={setMask}
+        disabled={busy}
       />
 
       <p className="rounded-lg border border-slate-700 bg-slate-900 p-3 text-xs text-slate-400">

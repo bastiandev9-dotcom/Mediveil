@@ -2,13 +2,15 @@ import { useState } from "react";
 import EmbedPage from "./pages/EmbedPage";
 import ExtractPage from "./pages/ExtractPage";
 import RobustnessPage from "./pages/RobustnessPage";
+import ComparePage from "./pages/ComparePage";
 
-type Tab = "embed" | "extract" | "robustness";
+type Tab = "embed" | "extract" | "robustness" | "compare";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "embed", label: "Sisipkan" },
   { id: "extract", label: "Ekstrak" },
   { id: "robustness", label: "Ketahanan" },
+  { id: "compare", label: "Perbandingan" },
 ];
 
 export default function App() {
@@ -51,6 +53,9 @@ export default function App() {
         </div>
         <div className={tab === "robustness" ? "" : "hidden"}>
           <RobustnessPage />
+        </div>
+        <div className={tab === "compare" ? "" : "hidden"}>
+          <ComparePage />
         </div>
       </div>
 

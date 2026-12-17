@@ -1,17 +1,14 @@
-"""Robust differential DCT-QIM codec with Reed-Solomon and interleaving.
-
-Pipeline (embed):
-    message -> packet body (AES-GCM + SHA-256) -> Reed-Solomon
-            -> bit interleaving -> differential QIM on DCT coefficients
+"""Robust differential DCT-QIM codec.
 
 Bits are carried by the *difference* between two neighbouring 8x8 blocks
 (DC, (0,1), (1,0)). Differential embedding is invariant to blur, brightness
 shifts, and many noise types, so it survives resize and compression far
 better than absolute QIM.
 
-The same packet is replicated in concentric rings ordered by distance from
+The same payload is replicated in concentric rings ordered by distance from
 the image centre. A crop removes the outer rings, while the inner rings stay
 intact; extraction tries each ring and accepts the first SHA-256 match.
+Payload framing (ECC, interleaving, header) lives in :mod:`app.core.pipeline`.
 """
 
 from __future__ import annotations
@@ -23,11 +20,11 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from app.core import bits as bitops
-from app.core import crypto, dct, ecc, interleave, packet, qim
+from app.core import dct, packet, pipeline, qim
 
 BLOCK = 8
 FEATURES = ((0, 0), (0, 1), (1, 0))
-DEFAULT_COPIES = 2
+DEFAULT_COPIES = 3
 RS_PARITY = 192
 HEADER_STEP = 48.0
 BODY_STEP = 40.0
@@ -65,20 +62,20 @@ def _from_plane(plane: np.ndarray, rgb: np.ndarray | None) -> Image.Image:
     gray = np.clip(np.round(plane), 0, 255).astype(np.uint8)
     if rgb is None:
         return Image.fromarray(gray, "L")
-    # Spread the luma delta equally over R/G/B so hue stays close to the
-    # original, then write back exactly the modified pixels.
     out = rgb.astype(np.int16)
-    out += (gray.astype(np.int16) - np.asarray(
-        Image.fromarray(rgb, "RGB").convert("L"), dtype=np.int16
-    ))[..., None]
+    out += (
+        gray.astype(np.int16)
+        - np.asarray(
+            Image.fromarray(rgb, "RGB").convert("L"), dtype=np.int16
+        )
+    )[..., None]
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGB")
 
 
-def _pairs(shape: tuple[int, ...]) -> list[tuple[int, int, int]]:
-    """Horizontal block pairs, sorted from the image centre outwards.
-
-    Returns ``(row, col_a, col_b)`` in block units.
-    """
+def _pairs(
+    shape: tuple[int, ...], mask: np.ndarray | None = None
+) -> list[tuple[int, int, int]]:
+    """Horizontal block pairs, sorted from the image centre outwards."""
     rows = shape[0] // BLOCK
     cols = shape[1] // BLOCK
     pairs_per_row = cols // 2
@@ -92,7 +89,19 @@ def _pairs(shape: tuple[int, ...]) -> list[tuple[int, int, int]]:
             dx = ((p + 0.5) - pairs_per_row / 2) / (pairs_per_row / 2)
             scored.append((dx * dx + dy * dy, r, p * 2, p * 2 + 1))
     scored.sort(key=lambda item: item[0])
-    return [(r, a, b) for _, r, a, b in scored]
+
+    pairs = [(r, a, b) for _, r, a, b in scored]
+    if mask is not None:
+        kept: list[tuple[int, int, int]] = []
+        for r, a, b in pairs:
+            top = r * BLOCK
+            if mask[top : top + BLOCK, a * BLOCK : (a + 1) * BLOCK].any():
+                continue
+            if mask[top : top + BLOCK, b * BLOCK : (b + 1) * BLOCK].any():
+                continue
+            kept.append((r, a, b))
+        pairs = kept
+    return pairs
 
 
 def _rings(total: int, copies: int) -> list[tuple[int, int]]:
@@ -106,23 +115,24 @@ def _rings(total: int, copies: int) -> list[tuple[int, int]]:
     return rings
 
 
-def capacity_bits(image: Image.Image, copies: int = DEFAULT_COPIES) -> int:
+def capacity_bits(
+    image: Image.Image,
+    password: str | None = None,
+    mask: np.ndarray | None = None,
+    copies: int = DEFAULT_COPIES,
+) -> int:
     plane, _ = _to_plane(image)
-    pairs = _pairs(plane.shape)
+    pairs = _pairs(plane.shape, mask)
     if not pairs:
         return 0
     rings = _rings(len(pairs), copies)
     return min(end - start for start, end in rings) * len(FEATURES)
 
 
-def _build_stream(plaintext: bytes, password: str | None, parity: int) -> np.ndarray:
-    sealed = crypto.seal(plaintext, password)
-    digest = crypto.sha256(plaintext)
-    body = sealed.salt + sealed.nonce + digest + sealed.body
-    body_rs = ecc.encode(body, parity)
-    header = packet.make_header(len(body_rs), sealed.encrypted)
-    body_bits = interleave.permute(bitops.bytes_to_bits(body_rs))
-    return np.concatenate([bitops.bytes_to_bits(header), body_bits])
+def _build_stream(
+    plaintext: bytes, password: str | None, parity: int
+) -> np.ndarray:
+    return bitops.bytes_to_bits(pipeline.build(plaintext, password, parity))
 
 
 def _dc(block: np.ndarray) -> float:
@@ -166,9 +176,6 @@ def _embed_pair(
     ).astype(np.int16)
 
     if dc_target is not None:
-        # Correct DC with integer shifts. Adding c to A and -c to B changes
-        # the DC difference by 16c; a common shift k keeps both blocks in
-        # range without changing the difference.
         current = _dc(block_a.astype(np.float64)) - _dc(
             block_b.astype(np.float64)
         )
@@ -207,16 +214,15 @@ def _embed_stream(
     return index
 
 
-def embed(
+def embed_bits(
     image: Image.Image,
-    plaintext: bytes,
+    stream: np.ndarray,
     password: str | None,
     copies: int = DEFAULT_COPIES,
-    parity: int = RS_PARITY,
+    mask: np.ndarray | None = None,
 ) -> tuple[Image.Image, int, int, int]:
     plane, rgb = _to_plane(image)
-    stream = _build_stream(plaintext, password, parity)
-    pairs = _pairs(plane.shape)
+    pairs = _pairs(plane.shape, mask)
     if not pairs:
         raise CapacityError("citra terlalu kecil untuk blok 8x8")
 
@@ -225,7 +231,8 @@ def embed(
     if len(stream) > capacity:
         raise CapacityError(
             f"kapasitas robust tidak cukup: butuh {len(stream)} bit, "
-            f"tersedia {capacity} bit per salinan. Gunakan citra lebih besar."
+            f"tersedia {capacity} bit per salinan. Gunakan citra lebih besar "
+            "atau kurangi area ROI."
         )
 
     for start, end in rings:
@@ -234,6 +241,20 @@ def embed(
             raise CapacityError("ruang ring tidak cukup")
 
     return _from_plane(plane, rgb), capacity, len(stream), len(rings)
+
+
+def embed(
+    image: Image.Image,
+    plaintext: bytes,
+    password: str | None,
+    copies: int = DEFAULT_COPIES,
+    parity: int = RS_PARITY,
+    mask: np.ndarray | None = None,
+) -> tuple[Image.Image, int, int, int]:
+    payload = pipeline.build(plaintext, password, parity)
+    return embed_bits(
+        image, bitops.bytes_to_bits(payload), password, copies, mask
+    )
 
 
 def _iter_ring_values(
@@ -266,56 +287,6 @@ def _take(stream: Iterator[int], n: int) -> np.ndarray:
     return out
 
 
-def _extract_ring(
-    plane: np.ndarray,
-    pairs: list[tuple[int, int, int]],
-    start: int,
-    end: int,
-    password: str | None,
-    parity: int,
-) -> RobustExtract:
-    stream = _iter_ring_values(plane, pairs, start, end)
-    try:
-        header_bits = _take(stream, HEADER_BITS)
-    except CapacityError as exc:
-        return RobustExtract(None, False, False, error=str(exc))
-
-    try:
-        header = packet.parse_header(bitops.bits_to_bytes(header_bits))
-    except ValueError as exc:
-        return RobustExtract(None, False, False, error=str(exc))
-
-    body_n = header.body_len * 8
-    try:
-        body_bits = _take(stream, body_n)
-    except CapacityError as exc:
-        return RobustExtract(None, False, True, header.encrypted, str(exc))
-
-    body_rs = bitops.bits_to_bytes(interleave.unpermute(body_bits))
-    try:
-        body = ecc.decode(body_rs, parity)
-    except ecc.ECCError as exc:
-        return RobustExtract(
-            None, False, True, header.encrypted, f"ECC gagal: {exc}"
-        )
-
-    try:
-        plaintext = packet.open_body(body, header, password)
-    except ValueError as exc:
-        try:
-            data, hash_valid = packet.open_body_lenient(body, header, password)
-        except ValueError:
-            return RobustExtract(None, False, True, header.encrypted, str(exc))
-        return RobustExtract(
-            data,
-            hash_valid,
-            True,
-            header.encrypted,
-            None if hash_valid else str(exc),
-        )
-    return RobustExtract(plaintext, True, True, header.encrypted)
-
-
 def _filter_candidates(image: Image.Image):
     """Extraction pre-filters: raw first, then a 3x3 median for impulse noise."""
     yield image
@@ -325,37 +296,82 @@ def _filter_candidates(image: Image.Image):
         return
 
 
-def extract_lenient(
+def extract_packet(
     image: Image.Image,
     password: str | None,
+    mask: np.ndarray | None = None,
     copies: int = DEFAULT_COPIES,
-    parity: int = RS_PARITY,
-) -> RobustExtract:
-    best = RobustExtract(None, False, False, error="tidak ada payload yang valid")
+) -> bytes:
+    """Return header+body from the first ring that verifies, if any."""
+    fallback: bytes | None = None
+    best_error = "tidak ada payload yang valid"
+
     for candidate in _filter_candidates(image):
         plane, _ = _to_plane(candidate)
-        pairs = _pairs(plane.shape)
+        pairs = _pairs(plane.shape, mask)
         if not pairs:
             continue
         rings = _rings(len(pairs), copies)
         for start, end in rings:
-            result = _extract_ring(plane, pairs, start, end, password, parity)
-            if result.hash_valid:
-                return result
-            if result.header_ok and not best.header_ok:
-                best = result
-            elif best.plaintext is None and result.plaintext is not None:
-                best = result
-    return best
+            stream = _iter_ring_values(plane, pairs, start, end)
+            try:
+                header_bits = _take(stream, HEADER_BITS)
+            except CapacityError as exc:
+                best_error = str(exc)
+                continue
+
+            header_bytes = bitops.bits_to_bytes(header_bits)
+            try:
+                header = packet.parse_header(header_bytes)
+            except ValueError as exc:
+                best_error = str(exc)
+                continue
+
+            try:
+                body_bits = _take(stream, header.body_len * 8)
+            except CapacityError as exc:
+                best_error = str(exc)
+                continue
+
+            raw = header_bytes + bitops.bits_to_bytes(body_bits)
+            if fallback is None:
+                fallback = raw
+            if pipeline.decode(raw, password).hash_valid:
+                return raw
+
+    if fallback is not None:
+        return fallback
+    raise RobustError(best_error)
+
+
+def extract_lenient(
+    image: Image.Image,
+    password: str | None,
+    mask: np.ndarray | None = None,
+    copies: int = DEFAULT_COPIES,
+) -> RobustExtract:
+    try:
+        raw = extract_packet(image, password, mask, copies)
+    except RobustError as exc:
+        return RobustExtract(None, False, False, error=str(exc))
+
+    decoded = pipeline.decode(raw, password)
+    return RobustExtract(
+        decoded.plaintext,
+        decoded.hash_valid,
+        decoded.header_ok,
+        decoded.encrypted,
+        decoded.error,
+    )
 
 
 def extract(
     image: Image.Image,
     password: str | None,
+    mask: np.ndarray | None = None,
     copies: int = DEFAULT_COPIES,
-    parity: int = RS_PARITY,
 ) -> bytes:
-    result = extract_lenient(image, password, copies, parity)
+    result = extract_lenient(image, password, mask, copies)
     if result.plaintext is None or not result.hash_valid:
         raise RobustError(result.error or "ekstraksi gagal atau hash tidak cocok")
     return result.plaintext

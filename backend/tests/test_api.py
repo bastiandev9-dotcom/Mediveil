@@ -55,7 +55,7 @@ def test_color_embed_keeps_rgb():
     response = client.post(
         "/api/medical/embed",
         files=_files(png_bytes(color_phantom())),
-        data={"patient_json": json.dumps(RECORD)},
+        data={"patient_json": json.dumps(RECORD), "exam_type": "external"},
     )
     assert response.status_code == 200, response.text
     download = client.get(response.json()["download_url"])
@@ -127,3 +127,68 @@ def test_missing_patient_json():
         files=_files(png_bytes(phantom())),
     )
     assert response.status_code == 422
+
+
+def test_exam_type_rejects_mismatch():
+    internal = client.post(
+        "/api/medical/embed",
+        files=_files(png_bytes(color_phantom())),
+        data={"patient_json": json.dumps(RECORD)},
+    )
+    assert internal.status_code == 422
+
+    external = client.post(
+        "/api/medical/embed",
+        files=_files(png_bytes(phantom())),
+        data={"patient_json": json.dumps(RECORD), "exam_type": "external"},
+    )
+    assert external.status_code == 422
+
+
+def test_embed_lsb_and_extract_auto():
+    response = client.post(
+        "/api/medical/embed",
+        files=_files(png_bytes(phantom())),
+        data={"patient_json": json.dumps(RECORD), "method": "lsb"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["method"] == "lsb"
+    download = client.get(response.json()["download_url"])
+    extract = client.post(
+        "/api/medical/extract",
+        files=_files(download.content, "stego.png"),
+    )
+    assert extract.status_code == 200
+    assert extract.json()["ok"]
+    assert extract.json()["method"] == "lsb"
+
+
+def test_preview_endpoint():
+    response = client.post(
+        "/api/medical/preview",
+        files=_files(png_bytes(phantom())),
+        data={"method": "hybrid", "roi_mode": "auto"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["capacity_bits"] > 0
+    assert 0 <= body["roi_ratio"] <= 1
+    assert body["mask_png_b64"]
+    assert body["overlay_png_b64"]
+
+
+def test_compare_methods_endpoint():
+    response = client.post(
+        "/api/medical/compare-methods",
+        files=_files(png_bytes(phantom())),
+        data={
+            "patient_json": json.dumps(RECORD),
+            "methods": "lsb,hybrid,dct-qim",
+            "parity": "64",
+        },
+    )
+    assert response.status_code == 200, response.text
+    rows = response.json()["rows"]
+    assert len(rows) == 3
+    assert {row["method"] for row in rows} == {"lsb", "hybrid", "dct-qim"}
+    assert all(row["capacity_bits"] > 0 for row in rows)

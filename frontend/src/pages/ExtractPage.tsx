@@ -3,13 +3,17 @@ import Dropzone from "../Dropzone";
 import Badge from "../components/Badge";
 import CancelButton from "../components/CancelButton";
 import PasswordInput from "../components/PasswordInput";
+import RoiControls from "../components/RoiControls";
 import { useSessionState } from "../hooks/useSessionState";
 import {
   errorMessage,
   extract,
   ExtractResult,
   isAbortError,
+  Method,
+  METHODS,
   PatientRecord,
+  RoiMode,
 } from "../api";
 
 const input =
@@ -28,7 +32,10 @@ const FIELDS: { key: keyof PatientRecord; label: string }[] = [
 
 export default function ExtractPage() {
   const [file, setFile] = useState<File | null>(null);
+  const [mask, setMask] = useState<File | null>(null);
   const [password, setPassword] = useState("");
+  const [method, setMethod] = useState<Method | "auto">("auto");
+  const [roiMode, setRoiMode] = useState<RoiMode>("auto");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useSessionState<ExtractResult | null>(
     "mediveil.extract.result",
@@ -47,7 +54,16 @@ export default function ExtractPage() {
     setBusy(true);
     setError("");
     try {
-      setResult(await extract(file, password, controller.signal));
+      setResult(
+        await extract(
+          file,
+          password,
+          method,
+          roiMode,
+          mask,
+          controller.signal,
+        ),
+      );
     } catch (err: any) {
       if (!isAbortError(err)) setError(errorMessage(err));
     } finally {
@@ -55,6 +71,13 @@ export default function ExtractPage() {
       setBusy(false);
     }
   };
+
+  const modeLabel =
+    result?.image_mode === "L"
+      ? "Grayscale (dalam tubuh)"
+      : result?.image_mode === "RGB"
+        ? "Warna (luar tubuh)"
+        : null;
 
   return (
     <form onSubmit={submit} className="space-y-5">
@@ -66,11 +89,38 @@ export default function ExtractPage() {
         disabled={busy}
       />
 
-      <PasswordInput
-        className={input}
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        placeholder="Password (jika pesan dienkripsi)"
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="space-y-1">
+          <span className="text-xs text-slate-400">Metode</span>
+          <select
+            className={input}
+            value={method}
+            onChange={(e) => setMethod(e.target.value as Method | "auto")}
+          >
+            <option value="auto">Auto (coba semua)</option>
+            {METHODS.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-1">
+          <span className="text-xs text-slate-400">Password</span>
+          <PasswordInput
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Jika data dienkripsi"
+          />
+        </label>
+      </div>
+
+      <RoiControls
+        roiMode={roiMode}
+        onRoiMode={setRoiMode}
+        mask={mask}
+        onMask={setMask}
+        disabled={busy}
       />
 
       <div className="flex flex-col gap-2 sm:flex-row">
@@ -90,7 +140,7 @@ export default function ExtractPage() {
         <div className="space-y-3 rounded-lg border border-slate-700 bg-slate-900/60 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <Badge ok={result.ok}>
-              {result.ok ? "Pesan terekstrak" : "Ekstraksi gagal"}
+              {result.ok ? "Data terekstrak" : "Ekstraksi gagal"}
             </Badge>
             <Badge ok={result.hash_valid}>
               {result.hash_valid ? "SHA-256 valid" : "SHA-256 tidak cocok"}
@@ -98,7 +148,16 @@ export default function ExtractPage() {
             <Badge ok={result.encrypted}>
               {result.encrypted ? "Terenkripsi" : "Plain"}
             </Badge>
+            <span className="text-xs text-slate-400">
+              metode: {result.method}
+            </span>
+            {modeLabel && (
+              <span className="rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-300">
+                {modeLabel}
+              </span>
+            )}
           </div>
+
           {result.record && (
             <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
               {FIELDS.filter(

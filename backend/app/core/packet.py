@@ -23,18 +23,22 @@ from dataclasses import dataclass
 from app.core import crypto
 
 MAGIC = b"VCM1"
-VERSION = 2
+VERSION = 3
 REPEAT = 3
-HEADER_LEN = 11
+HEADER_LEN = 13
 HEADER_WIRE_LEN = HEADER_LEN * REPEAT
 HASH_LEN = 32
 FLAG_ENCRYPTED = 0x01
+ECC_CODES = {"none": 0, "rs": 1}
+ECC_NAMES = {v: k for k, v in ECC_CODES.items()}
 
 
 @dataclass(frozen=True)
 class Header:
     encrypted: bool
     body_len: int
+    ecc: str = "none"
+    parity: int = 0
 
 
 @dataclass(frozen=True)
@@ -53,18 +57,25 @@ def crc8(data: bytes) -> int:
     return crc
 
 
-def _fields(encrypted: bool, body_len: int) -> bytes:
+def _fields(
+    encrypted: bool, body_len: int, ecc: str = "none", parity: int = 0
+) -> bytes:
     flags = FLAG_ENCRYPTED if encrypted else 0
     return (
         MAGIC
-        + bytes([VERSION, flags])
+        + bytes([VERSION, flags, ECC_CODES[ecc], parity])
         + body_len.to_bytes(4, "little")
     )
 
 
-def make_header(body_len: int, encrypted: bool) -> bytes:
+def make_header(
+    body_len: int,
+    encrypted: bool,
+    ecc: str = "none",
+    parity: int = 0,
+) -> bytes:
     """Build the repeated wire header for a body of ``body_len`` bytes."""
-    fields = _fields(encrypted, body_len)
+    fields = _fields(encrypted, body_len, ecc, parity)
     header = fields + bytes([crc8(fields)])
     return bytes(b for byte in header for b in [byte] * REPEAT)
 
@@ -87,17 +98,19 @@ def parse_header(data: bytes) -> Header:
         votes = [data[(i * REPEAT) + k] for k in range(REPEAT)]
         header.append(max(set(votes), key=votes.count))
 
-    fields = bytes(header[:10])
+    fields = bytes(header[:12])
     if fields[:4] != MAGIC:
         raise ValueError("no valid packet found (bad magic)")
-    if header[10] != crc8(fields):
+    if header[12] != crc8(fields):
         raise ValueError("packet header checksum mismatch")
     if header[4] != VERSION:
         raise ValueError(f"unsupported packet version {header[4]}")
 
     return Header(
         encrypted=bool(header[5] & FLAG_ENCRYPTED),
-        body_len=int.from_bytes(header[6:10], "little"),
+        body_len=int.from_bytes(header[8:12], "little"),
+        ecc=ECC_NAMES.get(header[6], "none"),
+        parity=header[7],
     )
 
 

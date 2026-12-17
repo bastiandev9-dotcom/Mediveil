@@ -21,7 +21,9 @@ MediVeil menyisipkan pesan ke dalam piksel citra medis itu sendiri. Pesan dienkr
 | **Ekstrak** | Pulihkan data rekam medis dan verifikasi SHA-256. |
 | **Keamanan** | AES-256-GCM + PBKDF2-HMAC-SHA256 (200.000 iterasi) bila password diisi. |
 | **Ketahanan** | Bandingkan citra stego asli dengan hasil kompresi manual: status ekstraksi, hash, BER, PSNR/MSE, dan diff heatmap. |
-| **Antarmuka** | React + Vite + Tailwind, tiga tab: Sisipkan, Ekstrak, Ketahanan. |
+| **ROI masking** | Auto (Otsu per blok 8x8) atau mask manual. Area ROI tidak dipakai untuk menyisipkan data. |
+| **Perbandingan** | LSB, PVD, Hybrid PVD-LSB, dan DCT-QIM pada satu citra: PSNR, SSIM, kapasitas, BER, waktu; ekspor CSV. |
+| **Antarmuka** | React + Vite + Tailwind, empat tab: Sisipkan, Ekstrak, Ketahanan, Perbandingan. |
 
 ## Metode
 
@@ -34,6 +36,8 @@ MediVeil menyisipkan pesan ke dalam piksel citra medis itu sendiri. Pesan dienkr
 5. Paket yang sama direplikasi di beberapa **cincin konsentris**; ekstraksi mencoba tiap cincin.
 6. Ekstraksi membalik urutan: baca header, ambil body, deinterleave, koreksi ECC, dekripsi, lalu cocokkan SHA-256.
 
+Metode yang dapat dipilih: **LSB**, **PVD**, **Hybrid PVD-LSB** (pair engine), dan **differential DCT-QIM**. Bila ROI diaktifkan, pasangan piksel/blok yang menyentuh area ROI dilewati.
+
 ### Format paket
 
 Header diulang 3 kali per bit dan dipilih dengan majority vote, sehingga beberapa bit error tidak langsung menggagalkan ekstraksi.
@@ -43,6 +47,8 @@ Header diulang 3 kali per bit dan dipilih dengan majority vote, sehingga beberap
 | Magic | 4 | `VCM1` |
 | Version | 1 | versi format |
 | Flags | 1 | bit0 = terenkripsi |
+| ECC | 1 | 0 = none, 1 = Reed-Solomon |
+| Parity | 1 | jumlah byte parity RS |
 | Body length | 4 | panjang body (little-endian) |
 | CRC-8 | 1 | checksum field header |
 | Salt / Nonce | 16 + 12 | hanya bila terenkripsi |
@@ -89,15 +95,22 @@ backend/
       packet.py             # format paket + verifikasi
       prng.py               # urutan pasangan blok
       lsb.py                # primitif LSB per pasangan
+      pvd.py                # tabel & primitif PVD
+      pair_engine.py        # engine LSB / PVD / Hybrid
       stego.py              # engine LSB (baseline)
       dct.py  qim.py        # DCT 8x8 dan Quantization Index Modulation
       interleave.py         # interleaving bit
       ecc.py                # Reed-Solomon
+      pipeline.py           # framing payload bersama
       robust.py             # pipeline differential DCT-QIM
-      metrics.py            # BER, MSE, PSNR, diff heatmap
+      roi.py                # Otsu, mask manual, overlay
+      methods.py            # dispatcher empat metode
+      metrics.py            # BER, MSE, PSNR, SSIM, diff heatmap
       medical.py            # orkestrasi kasus medis
     routes/
       medical.py            # endpoint /api/medical/*
+  tools/
+    benchmark.py            # benchmark multi-citra
   tests/
 frontend/
   src/
@@ -143,9 +156,11 @@ Semua endpoint medis menerima `multipart/form-data`.
 | Endpoint | Fungsi |
 | --- | --- |
 | `GET /api/health` | status server |
+| `POST /api/medical/preview` | kapasitas, rasio ROI, mask & overlay |
 | `POST /api/medical/embed` | sisipkan data rekam medis, hasilkan PNG stego |
 | `POST /api/medical/extract` | ekstrak dan verifikasi data rekam medis |
 | `POST /api/medical/robustness` | bandingkan stego asli dengan hasil kompresi manual |
+| `POST /api/medical/compare-methods` | bandingkan beberapa metode pada satu citra |
 | `GET /api/medical/download/{name}` | unduh file hasil |
 
 Contoh:
@@ -154,16 +169,38 @@ Contoh:
 curl.exe -X POST http://127.0.0.1:8000/api/medical/embed `
   -F "file=@citra.png" `
   -F 'patient_json={"name":"Pasien Fiktif","medical_record_id":"RM-001","age":45,"sex":"L","diagnosis":"Observasi","lab_results":"-","notes":"-"}' `
-  -F "password=rahasia"
+  -F "password=rahasia" -F "method=dct-qim" -F "parity=128" -F "exam_type=internal"
 
 curl.exe -X POST http://127.0.0.1:8000/api/medical/extract `
   -F "file=@stego_medis.png" -F "password=rahasia"
 
 curl.exe -X POST http://127.0.0.1:8000/api/medical/robustness `
   -F "file=@stego_medis.png" -F "modified=@stego_terkompresi.png"
+
+curl.exe -X POST http://127.0.0.1:8000/api/medical/compare-methods `
+  -F "file=@citra.png" `
+  -F 'patient_json={"name":"Pasien Fiktif","medical_record_id":"RM-001","age":45,"sex":"L","diagnosis":"Observasi","lab_results":"-","notes":"-"}' `
+  -F "methods=lsb,pvd,hybrid,dct-qim" -F "parity=128"
 ```
 
 Form interaktif tersedia di <http://127.0.0.1:8000/docs>.
+
+## Benchmark
+
+```powershell
+& .\.venv\Scripts\python.exe backend\tools\benchmark.py `
+  --dir docs --size 1024 --images 1 `
+  --methods lsb,pvd,hybrid,dct-qim --attacks none,jpeg70,resize80,crop10
+```
+
+Atau dari MedMNIST lokal:
+
+```powershell
+& .\.venv\Scripts\python.exe backend\tools\benchmark.py `
+  --npz data\pneumoniamnist_128.npz --size 1024 --images 3
+```
+
+Output: `results/benchmark/<timestamp>/benchmark.csv` dan `summary.md` (rata-rata PSNR, SSIM, hash OK, BER per metode x serangan).
 
 ## Pengujian
 
@@ -171,13 +208,13 @@ Form interaktif tersedia di <http://127.0.0.1:8000/docs>.
 npm run test
 ```
 
-Mencakup crypto, packet, engine LSB, differential DCT-QIM, Reed-Solomon, metrik BER/PSNR/MSE, perbandingan ketahanan, API, dan end-to-end kasus medis.
+Mencakup crypto, packet, pipeline, engine LSB/PVD/Hybrid, differential DCT-QIM, Reed-Solomon, ROI, metrik BER/PSNR/MSE/SSIM, perbandingan metode, ketahanan manual, API, dan end-to-end kasus medis.
 
 ## Batasan
 
-- DCT-QIM tahan terhadap JPEG dan noise ringan, tetapi Gaussian berat (sigma 10) dan resize 50% masih bisa merusak payload.
-- Metode utama differential DCT-QIM; engine LSB tetap ada sebagai baseline.
-- ROI masking tidak termasuk versi ini; seluruh area citra dapat terpakai.
+- DCT-QIM tahan terhadap JPEG dan noise ringan, tetapi Gaussian berat dan resize/crop ekstrem masih bisa merusak payload.
+- LSB/PVD/Hybrid tersedia untuk perbandingan; DCT-QIM adalah metode default.
+- ROI masking memakai heuristik Otsu (bukan segmentasi organ); mask manual lebih akurat.
 - Record penuh membutuhkan citra besar (sekitar 1024x1024 ke atas); 1917x1078 sudah diuji.
 - Belum mendukung DICOM; input PNG/BMP/TIFF/JPEG, output PNG.
 - Header hanya dilindungi CRC-8, bukan tanda tangan kriptografis.
